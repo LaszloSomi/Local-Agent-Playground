@@ -20,6 +20,6 @@
 | `Request_UnsupportedQuery` on grants | Filtering on consentType or scope | Filter by clientId, resourceId or principalId only |
 | `A window handle must be configured` | WAM in a headless terminal | Run in a real console window or terminal canvas |
 | `UnicodeEncodeError` printing in Python | cp1252 console | `$env:PYTHONIOENCODING='utf-8'` |
-| Port 8000 busy | Orphaned app process | `Get-NetTCPConnection -LocalPort 8000 -State Listen`, then stop that PID |
+| Port 8000/8001/8002 busy | Orphaned app process | `Get-NetTCPConnection -LocalPort <port> -State Listen`, then stop that PID |
 | Ollama slow or tools never called | Small model, no tool-calling prompt | Keep "Always call a tool", use `qwen2.5:7b` or larger, or GitHub Models |
 | `verify_spans` reports 0 spans | AUTH_ENABLED=true and no session | It forces auth off; run tests with `AUTH_ENABLED=false` |

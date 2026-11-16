@@ -70,6 +70,22 @@ class EvaluateCaTests(unittest.TestCase):
 
 
 class DiagnosticsEndpointTests(unittest.TestCase):
+    def test_local_agent_does_not_read_registration_or_cloud_data(self):
+        local = replace(settings, auth_enabled=False, a365_exporter=False, purview_enabled=False,
+                        diag_admin_graph=False, agent_id="", blueprint_id="", tenant_id="",
+                        web_client_id="", blueprint_scope="")
+        with patch.object(diagnostics, "settings", local), \
+             patch("agent.diagnostics._registration_id") as registration, \
+             patch("agent.diagnostics.directory_info") as directory, \
+             patch("agent.diagnostics.token_chain") as tokens:
+            result = diagnostics.collect({}, None)
+        registration.assert_not_called()
+        directory.assert_not_called()
+        tokens.assert_not_called()
+        self.assertIsNone(result["config"]["agentRegistrationId"])
+        self.assertEqual(result["tokens"], [])
+        self.assertIsNone(result["directory"])
+
     def test_returns_claims_not_tokens(self):
         user_tok = fake_jwt(aud="api://bp", upn="alice@contoso.com", scp="access_agent_as_user")
         obo_tok = fake_jwt(aud="https://graph.microsoft.com", scp="Content.Process.User")

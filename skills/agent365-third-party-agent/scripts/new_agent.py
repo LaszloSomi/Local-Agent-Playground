@@ -18,21 +18,25 @@ from pathlib import Path
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "template"
 TEXT = {".py", ".ps1", ".md", ".html", ".txt", ".json", ".example", ".gitignore", ".css", ".js"}
-NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{2,63}$")
+NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{2,19}$")  # Microsoft's Agent 365 skill (make-a365-agent) allows 3-20
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dest", required=True, type=Path)
-    ap.add_argument("--name", required=True, help="Agent name, letters/digits/hyphens (used for blueprint + identity)")
+    ap.add_argument("--name", required=True,
+                    help="Agent name: 3-20 letters/digits/hyphens, starting with a letter (used for blueprint + identity)")
     ap.add_argument("--provider", default="Demo ISV", help="ISV / provider shown in telemetry")
     ap.add_argument("--description", default="", help="One-line agent description")
-    ap.add_argument("--tenant-id", default="", help="Writes a365.config.json with this tenant")
+    ap.add_argument("--tenant-id", default="",
+                    help="Manual CLI path only (docs/02-register.md step 2b): writes a365.config.json with this tenant. "
+                         "Omit it for the default Agent 365 skill path, which runs without a365.config.json")
     ap.add_argument("--force", action="store_true", help="Allow a non-empty destination (never overwrites .env)")
     a = ap.parse_args()
 
     if not NAME_RE.match(a.name):
-        print(f"Invalid --name '{a.name}': use 3-64 letters, digits or hyphens, starting with a letter.")
+        print(f"Invalid --name '{a.name}': use 3-20 letters, digits or hyphens, starting with a letter "
+              "(the limit of Microsoft's Agent 365 skill, which registers the agent).")
         return 2
     if not TEMPLATE.exists():
         print(f"Template missing: {TEMPLATE}. Run scripts/build_template.py <reference-repo> first.")
@@ -93,7 +97,8 @@ def main() -> int:
     print(f"Scaffolded {written} files into {a.dest}")
     if leftover:
         print("WARNING unreplaced tokens in:", *leftover, sep="\n  ")
-    print("Next: customize agent/tools.py + SYSTEM_PROMPT in agent/graph.py, then .\\scripts\\setup.ps1")
+    print("Next: customize agent/tools.py + SYSTEM_PROMPT in agent/graph.py, run .\\scripts\\setup.ps1, then register with "
+          f".\\scripts\\Register-Agent.ps1 -AgentName {a.name}")
     return 0
 
 

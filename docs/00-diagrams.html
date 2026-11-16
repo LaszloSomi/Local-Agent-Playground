@@ -151,8 +151,8 @@ footer { text-align: center; color: var(--cp-text-soft); font-size: 15px; paddin
 
 <main>
 <p class="intro">
-  All flowcharts from the <code>docs</code> folder in one place for presenting. Agent: <b>Laszlo-AgentRegistryDemo1</b>,
-  a Python/LangGraph agent on a local Ollama model, registered in Microsoft Entra Agent ID / Agent 365, instrumented with
+  All flowcharts from the <code>docs</code> folder in one place for presenting. Agents: <b>DemoAgent1</b> (local baseline),
+  <b>DemoAgent2</b> and <b>DemoAgent3</b> (registered), one Python/LangGraph agent on a local Ollama model, registered in Microsoft Entra Agent ID / Agent 365, instrumented with
   the <b>Agent 365 Observability SDK</b> (OpenTelemetry) and the <b>Purview SDK</b> (Microsoft Graph Purview APIs).
   Press <b>Ctrl+P</b> to save as a PDF handout. Add <code>?scoutTheme=light</code> or <code>?scoutTheme=dark</code> to force a theme.
 </p>
@@ -214,7 +214,7 @@ flowchart LR
   <div class="src">Source: <a href="../README.md">README.md</a> · code: <code>agent/app.py</code>, <code>agent/guard.py</code>, <code>agent/purview.py</code>, <code>agent/telemetry.py</code></div>
 <pre class="mermaid">
 flowchart TB
-  U["👤 User browser"] -- "Entra sign-in (MSAL)" --> W["Web UI :8000<br/>FastAPI"]
+  U["👤 User browser"] -- "Entra sign-in (MSAL)" --> W["Web UI :8001 / :8002<br/>FastAPI"]
   W --> A["LangGraph agent<br/>Ollama qwen2.5:7b"]
   A -- tools --> OM["Open-Meteo / OSM Nominatim<br/>weather + geocode"]
   subgraph PVP["Purview SDK path: policy on prompt + response"]
@@ -256,10 +256,10 @@ flowchart TB
   <div class="src">Source: <a href="presenter-script.md">presenter-script.md</a> (≈35 min)</div>
 <pre class="mermaid">
 flowchart LR
-  P1["① The agent<br/>5 min<br/>local chat + Jaeger"] --> P2["② Identity &amp; registry<br/>10 min<br/>a365 setup all<br/>+ Configure-Entra"]
-  P2 --> P3["③ Users, OTel &amp;<br/>Purview SDK<br/>5 min<br/>sign in as Alice"]
+  P1["① The agent<br/>5 min<br/>DemoAgent1<br/>local chat + Jaeger"] --> P2["② Identity &amp; registry<br/>10 min<br/>Agent 365 skill<br/>registers DemoAgent2"]
+  P2 --> P3["③ Users, OTel &amp;<br/>Purview SDK<br/>5 min<br/>DemoAgent2 as Alice"]
   P3 --> P4["④ Security &amp; compliance<br/>10 min<br/>Defender · Purview · MAC"]
-  P4 --> P5["⑤ Policy<br/>3 min<br/>DLP: SF ✅ Dallas ⛔<br/>CA (Phase 2)"]
+  P4 --> P5["⑤ Policy<br/>3 min<br/>DemoAgent3 DLP:<br/>SF ✅ Dallas ⛔<br/>CA (Phase 2)"]
 </pre>
 </section>
 
@@ -270,24 +270,25 @@ flowchart LR
 flowchart LR
   subgraph L["① Local (no tenant)"]
     direction TB
-    S1["scripts\setup.ps1<br/>Python venv · Ollama · Jaeger · .env"] --> S2["scripts\run.ps1<br/>local test, AUTH_ENABLED=false"]
+    S1["scripts\setup.ps1<br/>Python venv · Ollama · Jaeger · .env"] --> S2["scripts\run.ps1 -EnvFile .env.agent1<br/>DemoAgent1 :8000, no sign-in"]
   end
   subgraph R["② Register (Global Admin)"]
     direction TB
-    S3["az login --tenant …"] --> S4["a365 setup requirements"]
-    S4 --> S5["a365 setup all -n Laszlo-AgentRegistryDemo1<br/>--authmode obo"]
+    S3["az login --tenant …"] --> S4["scripts\Register-Agent.ps1 -AgentName DemoAgent2<br/>Copilot CLI + Microsoft's Agent 365 skill<br/>a365-setup → make-a365-agent"]
+    S4 --> S5["a365 setup all --authmode obo<br/>(run by the skill, or by hand)<br/>blueprint · identity · registry"]
     S5 --> CA{{"✅ Checkpoint A/B<br/>Entra Agent ID + MAC registry"}}
   end
   subgraph C["③ Wire up &amp; verify"]
     direction TB
-    S7["scripts\Configure-Entra.ps1<br/>scope · web client · consent<br/>inheritable: Purview SDK + OtelWrite<br/>.env (PURVIEW_ENABLED)"] --> CC{{"✅ Checkpoint C<br/>App registrations + inherited scopes"}}
-    CC --> S8["run.ps1 → sign in as Alice → chat"]
+    S7["scripts\Configure-Entra.ps1<br/>(Register-Agent.ps1 runs it)<br/>scope · web client · consent<br/>inheritable: Purview SDK + OtelWrite<br/>.env (PURVIEW_ENABLED)"] --> CC{{"✅ Checkpoint C<br/>App registrations + inherited scopes"}}
+    CC --> S8["run.ps1 (DemoAgent2 :8001)<br/>sign in as Alice → chat"]
     S8 --> CD{{"✅ Checkpoint D/E<br/>Sign-in logs · purview: status"}}
     CD --> S9["Defender · Purview · MAC<br/>(allow up to ~1 h)"]
   end
-  subgraph P["④ Policy"]
+  subgraph P["④ DemoAgent3 + policy"]
     direction TB
-    S10["SIT 'Demo - Restricted City'<br/>(Dallas)"] --> S11["scripts\New-PurviewDlpDemo.ps1<br/>DLP for the agent app"]
+    S12["scripts\New-AgentInstance.ps1<br/>DemoAgent3 :8002, same blueprint"] --> S10["SIT 'Demo - Restricted City'<br/>(Dallas)"]
+    S10 --> S11["scripts\New-PurviewDlpDemo.ps1<br/>DLP policy applied: DemoAgent3"]
   end
   L --> R
   R --> C
@@ -303,9 +304,9 @@ flowchart LR
 <pre class="mermaid">
 flowchart TB
   subgraph Entra["Microsoft Entra ID"]
-    BP["Agent identity blueprint<br/>Laszlo-AgentRegistryDemo1 Blueprint<br/>exposes api://blueprint/access_agent_as_user"]
-    AI["Agent identity<br/>Laszlo-AgentRegistryDemo1 Identity<br/>= gen_ai.agent.id"]
-    WC["App registration<br/>Laszlo-AgentRegistryDemo1-WebClient<br/>(the browser UI)"]
+    BP["Agent identity blueprint<br/>DemoAgent2 Blueprint<br/>exposes api://blueprint/access_agent_as_user"]
+    AI["Agent identity<br/>DemoAgent2 Identity<br/>= gen_ai.agent.id"]
+    WC["App registration<br/>DemoAgent2-WebClient<br/>(the browser UI)"]
     BP -- "creates +<br/>inheritable permissions" --> AI
     WC -- "delegated: access_agent_as_user" --> BP
   end
@@ -405,7 +406,7 @@ flowchart TB
   Q["User prompt"] --> G["prompt_guard()<br/>agent/guard.py"]
   G --> SC["protectionScopes/compute<br/>(cached per user, ETag)"]
   SC --> PC["processContent<br/>uploadText · prompt text<br/>(agent identity, OBO)"]
-  PC --> POL{"Purview DLP policy<br/>location = agent app ID<br/>SIT: Restricted City = Dallas"}
+  PC --> POL{"Purview DLP policy<br/>location = DemoAgent3 app ID<br/>SIT: Restricted City = Dallas"}
   POL -- "San Francisco: no match" --> OK["LLM + tools run"]
   OK --> RG["response_guard()<br/>processContent downloadText"]
   RG --> ANS["Answer shown"]
@@ -430,39 +431,39 @@ flowchart TB
 </pre>
 </section>
 <section class="card" id="d11">
-  <h2><span class="num">11</span>Three agents: local, observable, governed</h2>
-  <div class="src">Source: <a href="presenter-script.md">presenter-script.md</a> · intended comparison setup</div>
+  <h2><span class="num">11</span>Three agents: no integration, observable, managed</h2>
+  <div class="src">Source: <a href="presenter-script.md">presenter-script.md</a> · three-agent comparison</div>
   <div class="diagram comparison">
-    <div class="scenario-label">Intended setup · columns left to right: Agent1 → Agent2 → Agent3 · demo story: Agent3 → Agent2 → Agent1</div>
+    <div class="scenario-label">Columns left to right = demo story: DemoAgent1 → DemoAgent2 → DemoAgent3</div>
     <table aria-label="Three-agent demo comparison">
       <thead><tr>
         <th scope="col">Same agent logic</th>
-        <th scope="col">DemoAgent1<small>Governed<br/>localhost:8000</small></th>
-        <th scope="col">DemoAgent2<small>Observable<br/>localhost:8001</small></th>
-        <th scope="col">DemoAgent3<small>Local baseline<br/>localhost:8002 (proposed)</small></th>
+        <th scope="col">DemoAgent1<small>No integration<br/>localhost:8000</small></th>
+        <th scope="col">DemoAgent2<small>Entra + observability<br/>localhost:8001</small></th>
+        <th scope="col">DemoAgent3<small>Entra + observability + manageability<br/>localhost:8002</small></th>
       </tr></thead>
       <tbody>
-        <tr><th scope="row">Entra / registry</th><td>Registered</td><td>Registered</td><td>No integration</td></tr>
-        <tr><th scope="row">Observability</th><td>Jaeger + Agent 365</td><td>Jaeger + Agent 365</td><td>Local Jaeger only</td></tr>
-        <tr><th scope="row">Purview SDK</th><td>Enabled</td><td>Enabled</td><td>Disabled</td></tr>
-        <tr><th scope="row">Dallas-block policy</th><td>Applied</td><td>Not targeted</td><td>No Purview enforcement</td></tr>
-        <tr class="outcome"><th scope="row">Dallas prompt</th><td><span class="blocked">Blocked before LLM</span></td><td>Answer returned*</td><td>Answer returned*</td></tr>
-        <tr><th scope="row">San Francisco</th><td>Answer returned*</td><td>Answer returned*</td><td>Answer returned*</td></tr>
+        <tr><th scope="row">Entra / registry</th><td>No integration</td><td>Registered</td><td>Registered</td></tr>
+        <tr><th scope="row">Observability</th><td>Local Jaeger only</td><td>Jaeger + Agent 365</td><td>Jaeger + Agent 365</td></tr>
+        <tr><th scope="row">Purview SDK</th><td>Disabled</td><td>Enabled</td><td>Enabled</td></tr>
+        <tr><th scope="row">DLP policy applied</th><td>No Purview enforcement</td><td>Not targeted</td><td>Applied</td></tr>
+        <tr class="outcome"><th scope="row">Dallas weather query</th><td>Answer returned*</td><td>Answer returned*</td><td><span class="blocked">Blocked before LLM</span></td></tr>
+        <tr><th scope="row">San Francisco query</th><td>Answer returned*</td><td>Answer returned*</td><td>Answer returned*</td></tr>
       </tbody>
     </table>
-    <p>* Expected with healthy model/tools and no other blocking policy. Agent1 and Agent2 share a blueprint, not necessarily DLP policy scope.</p>
+    <p>* Expected with healthy model/tools and no other blocking policy. DemoAgent2 and DemoAgent3 share a blueprint, not DLP policy scope.</p>
   </div>
-  <div class="talk"><b>Talk track:</b> start with Agent3: a working local agent without Agent 365 integration.
-  Move to Agent2: registered and observable, with the Purview SDK still enabled but outside the Dallas-block policy.
-  Finish with Agent1: the same Dallas prompt is blocked by Purview before the model runs. San Francisco works in all three.
+  <div class="talk"><b>Talk track:</b> start with DemoAgent1: a working local agent without Agent 365 integration.
+  Move to DemoAgent2: registered and observable, with the Purview SDK enabled but no DLP policy applied.
+  Finish with DemoAgent3: the same Dallas weather query is blocked by Purview before the model runs. The San Francisco query works in all three.
   Permissions enable the integration; policy targeting determines enforcement.</div>
-  <p class="prep"><b>Preparation required:</b> Agent3 has not been created. The current DLP setup script targets both registered instances.
-  Scope the Dallas-block policy to Agent1 only and verify Agent2 is not blocked before presenting this comparison.
-  A separate collection policy can capture Agent2 prompt/response content without applying the Dallas-block rule.</p>
+  <p class="prep"><b>Setup:</b> DemoAgent1 runs from the local-only .env.agent1 overlay. Register-Agent.ps1 creates DemoAgent2 (.env);
+  New-AgentInstance.ps1 adds DemoAgent3 (.env.agent3) to the same blueprint; New-PurviewDlpDemo.ps1 applies the DLP policy to DemoAgent3 only.
+  Verify DemoAgent2 is not blocked before presenting. A separate collection policy can capture DemoAgent2 prompt/response content without the DLP block.</p>
 </section>
 </main>
 
-<footer>Laszlo-AgentRegistryDemo1 · Local Agent Playground · diagrams generated from the Markdown docs</footer>
+<footer>DemoAgent1 · DemoAgent2 · DemoAgent3 · Local Agent Playground · diagrams generated from the Markdown docs</footer>
 
 <script type="module">
   import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";

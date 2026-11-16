@@ -28,11 +28,11 @@ Two independent pipelines reach Purview, and customers often confuse them:
 
 | Object | Created by | Notes |
 |---|---|---|
-| Agent blueprint (app, `agentIdentityBlueprint`) | `a365 setup all` | appId usually equals objectId. Exposes `api://<bp>/access_agent_as_user`. Holds the client secret (demo) and the inheritable permissions |
+| Agent blueprint (app, `agentIdentityBlueprint`) | `a365 setup all` (run by Microsoft's `make-a365-agent` skill, or by hand) | appId usually equals objectId. Exposes `api://<bp>/access_agent_as_user`. Holds the client secret (demo) and the inheritable permissions |
 | Blueprint SP | CLI | holds AllPrincipals grants for inheritable scopes |
 | Agent identity (SP, `agentIdentity`, `ServiceIdentity`) | CLI | appId = SP id. **This is `gen_ai.agent.id`**. No agentic user for a third-party OBO agent (`agenticUserId: null` is expected) |
 | Agent registration (`/beta/copilot/agentRegistrations/{id}`) | CLI | registry entry; managedByAppId = Agent 365 first-party app |
-| `<Agent>-WebClient` app | `Configure-Entra.ps1` | Needed because blueprints and agent identities can't run `/authorize`. Redirect `http://localhost:8000/auth/callback`, secret, delegated `access_agent_as_user`, admin consent |
+| `<Agent>-WebClient` app | `Configure-Entra.ps1` | Needed because blueprints and agent identities can't run `/authorize`. Redirect `http://localhost:8001/auth/callback` (plus :8002 per added instance), secret, delegated `access_agent_as_user`, admin consent |
 
 ## Token chain (agent/auth.py)
 

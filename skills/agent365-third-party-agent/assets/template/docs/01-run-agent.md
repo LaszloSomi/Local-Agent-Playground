@@ -8,7 +8,8 @@ OpenTelemetry trace you can see in Jaeger. No tenant is needed for this step.
 - Windows 10/11 or Windows Server 2022+ (laptop or VM), 16 GB RAM recommended for the 7B model
 - `winget` available (for the automatic installs)
 - Internet access to `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `nominatim.openstreetmap.org`
-- For step 02: Azure CLI, .NET 8+ SDK, the `a365` CLI, and PowerShell 7 with `Microsoft.Graph.Authentication`
+- For step 02: Azure CLI, .NET 8+ SDK, the `a365` CLI, PowerShell 7 with `Microsoft.Graph.Authentication`, and for
+  Microsoft's Agent 365 skills: GitHub CLI (`gh skill`) and GitHub Copilot CLI. `setup.ps1` installs the skills
 
 ## 1. Setup (one time, idempotent)
 
@@ -24,6 +25,7 @@ cd D:\Repos\Local-Agent-Playground
 | Ollama | installs Ollama and pulls `qwen2.5:7b` (~4.7 GB). Use `-SkipOllama` if you use GitHub Models |
 | Jaeger | downloads Jaeger 2.x into `tools\jaeger\jaeger.exe` (single binary, in‑memory store) |
 | `.env` | created from `.env.example` with a random `SESSION_SECRET` |
+| Agent 365 skills | `Install-Agent365Skills.ps1` installs Microsoft's Agent 365 skills for GitHub Copilot, used in step 02. Needs GitHub CLI; without it you get a warning, and the local agent still works. Use `-SkipAgent365Skills` to skip |
 
 **No GPU / slow VM?** Use the GitHub Models free tier instead of Ollama:
 
@@ -36,15 +38,38 @@ GITHUB_MODELS_MODEL=openai/gpt-4.1-mini
 
 ## 2. Run
 
+The local walkthrough uses **{{AGENT_NAME}}-1**, the no-integration baseline. `setup.ps1` creates its overlay
+(`.env.agent1`, copied from `.env.agent1.example`); create it by hand if it is missing:
+
 ```powershell
-.\scripts\run.ps1
+if (-not (Test-Path .env.agent1)) { Copy-Item .env.agent1.example .env.agent1 }
+.\scripts\run.ps1 -EnvFile .env.agent1
 ```
 
-- Agent UI: <http://localhost:8000>
+- Agent UI: <http://localhost:8000> ({{AGENT_NAME}}-1, no sign-in)
 - Jaeger UI: <http://localhost:16686>
 
 Try the suggestion chips: **San Francisco weather**, **Geocode Redmond address**, **Dallas weather**, **Paris**.
 Under each answer the UI shows which tools ran and whether telemetry was exported.
+
+### The three demo agents
+
+| Agent | Port | Start with | Integration |
+|---|---|---|---|
+| {{AGENT_NAME}}-1 | 8000 | `.\scripts\run.ps1 -EnvFile .env.agent1` | None (this page) |
+| {{AGENT_NAME}} | 8001 | `.\scripts\run.ps1` (`.env`) | Entra + observability, after [02-register.md](02-register.md) |
+| {{AGENT_NAME}}-3 | 8002 | `.\scripts\run.ps1 -EnvFile .env.agent3` | Entra + observability + DLP policy applied, after [02-register.md](02-register.md) §6 and [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md) |
+
+{{AGENT_NAME}}-1 uses the shared local Ollama model and weather/geocode tools, with Entra auth, Agent 365
+cloud export, Purview and tenant diagnostics disabled. Its overlay clears inherited tenant IDs and
+credentials from `.env`, so it stays local-only after you register {{AGENT_NAME}}. Jaeger is enabled
+locally; choose service **{{AGENT_NAME}}-1** at <http://localhost:16686>. When it runs next to the
+registered agents and Jaeger is already running, add `-NoJaeger`.
+
+The Dallas weather query and the San Francisco query should both return answers with `observability: disabled` and
+`purview: disabled`. This is no Purview enforcement, not a policy allow decision.
+Public weather/geocode APIs still need internet access; "local-only" refers to identity,
+model hosting and trace storage, not offline tool execution.
 
 ## 3. Verify without a browser
 
@@ -66,7 +91,7 @@ Root invoke_agent present: True
 
 ## 4. See the trace in Jaeger
 
-1. Open <http://localhost:16686>, choose service **{{AGENT_NAME}}**, then **Find Traces**.
+1. Open <http://localhost:16686>, choose service **{{AGENT_NAME}}-1** (or **{{AGENT_NAME}}** / **{{AGENT_NAME}}-3** once registered), then **Find Traces**.
 2. Open a trace. You should see one root `invoke_agent` span with `Chat …` (LLM inference) and
    `execute_tool …` children.
 3. Click a span and point out the attributes that Agent 365 uses:
@@ -127,4 +152,4 @@ Notes:
 | Model answers without calling a tool | Ask more explicitly ("use the weather tool"), or switch to GitHub Models |
 | No service in Jaeger | Check `OTLP_LOCAL_ENDPOINT=http://localhost:4318/v1/traces` and `tools\jaeger\jaeger.err.log` |
 | Jaeger REST API `/api/services` returns 404 | Jaeger v2 serves `/api/v3/services`. The UI is unaffected |
-| `[Errno 10048] … only one usage of each socket address` | An earlier copy of the app still holds port 8000. `Get-NetTCPConnection -LocalPort 8000 -State Listen` then `Stop-Process -Id <OwningProcess>` |
+| `[Errno 10048] … only one usage of each socket address` | An earlier copy of the app still holds the port (8000, 8001 or 8002). `Get-NetTCPConnection -LocalPort 8000 -State Listen` then `Stop-Process -Id <OwningProcess>` |

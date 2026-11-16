@@ -34,14 +34,14 @@ Use the exporter response and matching audit records to verify actual ingestion.
 | **Purview auditing is on** (Purview → Audit → "Start recording…" is not shown) | Purview surfaces depend on the unified audit log |
 | Defender **advanced hunting** access (Security Reader or higher) | For the `CloudAppEvents` queries |
 | Your demo account is in **Data Security AI Content Viewers** (and you've signed out/in since) | Required to read **prompt and response text** in Activity explorer. **Global Administrator is NOT enough**, and it is not obtainable via PIM — it's a Purview role group. Check with `.\scripts\Grant-PurviewContentViewer.ps1 -CheckOnly`. See [§3a](#3a-i-can-see-the-activity-but-not-the-prompt-or-the-answer) |
-| `.env` has `AUTH_ENABLED=true`, `ENABLE_A365_OBSERVABILITY_EXPORTER=true` | Set by `Configure-Entra.ps1`. **Until this runs, nothing reaches Microsoft 365** — the app logs `Agent 365 exporter enabled: False` at startup and only Jaeger receives spans |
+| `.env` has `AUTH_ENABLED=true`, `ENABLE_A365_OBSERVABILITY_EXPORTER=true` | Set by `Configure-Entra.ps1` (`Register-Agent.ps1` runs it). **Until this runs, nothing reaches Microsoft 365** — the app logs `Agent 365 exporter enabled: False` at startup and only Jaeger receives spans |
 | `.\.venv\Scripts\python -m agent.verify_spans` → `4/4 exportable`, root `invoke_agent`, `All required attributes present: True` | A missing root span means the data never reaches the MAC, Purview or Defender agent views. The audit also proves prompts/answers are being recorded |
 | `.env` has `A365_VERBOSE=true` | Shows export attempts and HTTP responses in the `run.ps1` window. An attempt alone does not prove delivery — see [Proving the export actually happened](#proving-the-export-actually-happened) |
 
 ## 1. What is emitted (show this in Jaeger first)
 
 ```
-invoke_agent Laszlo-AgentRegistryDemo1        ← InvokeAgentScope (root, one per user turn)
+invoke_agent DemoAgent2        ← InvokeAgentScope (root, one per user turn)
  ├─ Chat qwen2.5:7b                            ← InferenceScope   (LLM decides to call a tool)
  ├─ execute_tool get_weather                   ← ExecuteToolScope (Open-Meteo call, arguments + result)
  └─ Chat qwen2.5:7b                            ← InferenceScope   (LLM writes the answer)
@@ -90,7 +90,7 @@ Total spans: 4   exportable to Agent 365: 4
   SEND  chat           io Chat qwen2.5:7b
   SEND  execute_tool   -  execute_tool get_weather
   SEND  chat           io Chat qwen2.5:7b
-  SEND  invoke_agent   io invoke_agent Laszlo-AgentRegistryDemo1
+  SEND  invoke_agent   io invoke_agent DemoAgent2
 
 Root invoke_agent present: True
 All required attributes present: True
@@ -164,7 +164,7 @@ To read them from the command line instead:
 $now = [DateTimeOffset]::UtcNow
 $min = $now.AddMinutes(-30).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ")
 $max = $now.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ")
-$r = Invoke-RestMethod "http://localhost:16686/api/v3/traces?query.service_name=Laszlo-AgentRegistryDemo1&query.start_time_min=$min&query.start_time_max=$max"
+$r = Invoke-RestMethod "http://localhost:16686/api/v3/traces?query.service_name=DemoAgent2&query.start_time_min=$min&query.start_time_max=$max"
 ($r.result.resourceSpans.scopeSpans.spans | Where-Object name -like 'invoke_agent*' | Select-Object -Last 1).attributes |
   ForEach-Object { "{0} = {1}" -f $_.key, $_.value.stringValue }
 ```
@@ -238,7 +238,7 @@ CloudAppEvents
 ```kql
 // Agent inventory as Defender sees it
 AgentsInfo
-| where AgentId == "<AGENT365_AGENT_ID>" or AgentName has "Laszlo-AgentRegistryDemo1"
+| where AgentId == "<AGENT365_AGENT_ID>" or AgentName has "DemoAgent2"
 ```
 
 Expand `RawEventData` on an `ExecuteToolBySDK` row to show the tool name, the arguments
@@ -251,7 +251,7 @@ Field names map directly from span attributes: `AgentId` ← `gen_ai.agent.id`, 
 ### 2b. Agent views
 
 Defender portal → **Assets → AI agents** (or *Cloud apps → AI agents*, depending on your preview ring) →
-`Laszlo-AgentRegistryDemo1`: activity timeline, tools used, users. These views require the root
+`DemoAgent2`: activity timeline, tools used, users. These views require the root
 `invoke_agent` span.
 
 *Talk track:* "The SOC sees this third‑party agent the same way it sees Copilot agents. It's in the
@@ -265,7 +265,7 @@ same tables, so detections, custom rules and incident correlation all work."
    Agent 365 / AI app interactions (or search all and filter by the agent name). Open a record to show
    the prompt, the agent identity and the timestamp.
 2. **DSPM → Discover → Activity explorer → *AI activities* tab**: filter *AI app* / *Agent* =
-   `Laszlo-AgentRegistryDemo1` to see the user→agent interactions, and any sensitive information types
+   `DemoAgent2` to see the user→agent interactions, and any sensitive information types
    detected in prompts or responses.
 
    > ⚠️ This is **not** the classic Purview *Activity explorer* under Information Protection / DLP —
@@ -299,7 +299,7 @@ second. You can confirm what the agent actually emitted at any time in Jaeger:
 ```powershell
 $end   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 $start = (Get-Date).ToUniversalTime().AddHours(-1).ToString("yyyy-MM-ddTHH:mm:ssZ")
-$r = Invoke-RestMethod "http://localhost:16686/api/v3/traces?query.service_name=Laszlo-AgentRegistryDemo1&query.start_time_min=$start&query.start_time_max=$end"
+$r = Invoke-RestMethod "http://localhost:16686/api/v3/traces?query.service_name=DemoAgent2&query.start_time_min=$start&query.start_time_max=$end"
 foreach ($s in $r.result.resourceSpans.scopeSpans.spans) {
   $op    = ($s.attributes | Where-Object key -eq 'gen_ai.operation.name').value.stringValue
   $hasIn = ($s.attributes | Where-Object key -eq 'gen_ai.input.messages') -ne $null
@@ -390,7 +390,7 @@ same audit log as Exchange and Teams, so retention, eDiscovery and DLP apply."
 
 ## 4. Microsoft 365 admin center
 
-<https://admin.cloud.microsoft> → **Agents → All agents** → `Laszlo-AgentRegistryDemo1`
+<https://admin.cloud.microsoft> → **Agents → All agents** → `DemoAgent2`
 
 - **Overview**: publisher, blueprint and identity, owner or sponsor.
 - **Activity**: runs and active users (from `invoke_agent` spans).
@@ -439,8 +439,8 @@ same audit log as Exchange and Teams, so retention, eDiscovery and DLP apply."
 | Customer asks whether the **Observability SDK** is really integrated | Manual instrumentation is less obvious than auto-instrumentation | Show the scope mapping table in §1 and run `verify_spans` — it validates against the Learn required-attribute tables |
 | No errors in the console, but you can't tell whether anything was actually exported | Export attempts and HTTP success responses are logged at **DEBUG** | Set `A365_VERBOSE=true` in `.env`; inspect the HTTP response and body, not just `Exporting N spans`. See [Proving the export actually happened](#proving-the-export-actually-happened) |
 | Console is full of `DEBUG … Instrumentation skipped for library <x>` at startup | Expected with `A365_VERBOSE=true` — we instrument manually, so the distro's auto-instrumentation has nothing to hook | Harmless. Set `A365_VERBOSE=false` for a quieter demo console |
-| `/api/chat` returns **401** right after restarting the agent | Sessions are in-memory, so restarting invalidates the browser cookie | Reload <http://localhost:8000> and sign in again before chatting |
-| `run.ps1` aborts with *Port 8000 is already in use by python (PID …)* | An earlier agent process is still listening | `Stop-Process -Id <PID>` using the PID in the message, then re-run |
+| `/api/chat` returns **401** right after restarting the agent | Sessions are in-memory, so restarting invalidates the browser cookie | Reload the agent page (DemoAgent2 <http://localhost:8001>, DemoAgent3 <http://localhost:8002>) and sign in again before chatting |
+| `run.ps1` aborts with *Port 8001 is already in use by python (PID …)* | An earlier agent process is still listening | `Stop-Process -Id <PID>` using the PID in the message, then re-run |
 | LLM spans missing in Defender, tool spans present | `gen_ai.operation.name` = `Chat` (capitalized) is dropped by the exporter allow‑list | Already handled in `a365_callbacks.py` (forced to lowercase `chat`); keep it if you upgrade the SDK |
 | Everything attributed to one user | The token resolver caches the latest user's token per agent | Expected for a single‑presenter demo; for concurrent users, resolve per request |
 

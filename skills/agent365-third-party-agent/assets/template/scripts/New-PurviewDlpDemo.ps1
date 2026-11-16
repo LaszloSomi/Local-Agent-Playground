@@ -16,7 +16,8 @@
 
 .EXAMPLE
   .\scripts\New-PurviewDlpDemo.ps1 -WhatIf
-  .\scripts\New-PurviewDlpDemo.ps1 -UserPrincipalName admin@contoso.onmicrosoft.com
+  .\scripts\New-PurviewDlpDemo.ps1 -UserPrincipalName admin@contoso.onmicrosoft.com     # {{AGENT_NAME}}-3 (.env.agent3) only
+  .\scripts\New-PurviewDlpDemo.ps1 -AllInstances                                        # every registered instance
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -26,26 +27,46 @@ param(
     [string]$RuleName = 'Block restricted city in agent prompts and responses',
     [switch]$BlockResponses = $true,
     [string]$AppId,
-    [string]$AppName
+    [string]$AppName,
+    # Agent instance the policy applies to. Default: {{AGENT_NAME}}-3 (.env.agent3); {{AGENT_NAME}} (.env) stays untargeted.
+    [string]$EnvFile = '.env.agent3',
+    # Apply to every registered instance instead (.env + all .env.agent* overlays with an agent ID).
+    [switch]$AllInstances
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$envMap = @{}
-Get-Content (Join-Path $root '.env') -ErrorAction SilentlyContinue | ForEach-Object {
-    if ($_ -match '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $envMap[$matches[1]] = $matches[2].Trim().Trim('"') }
+function Read-EnvMap([string]$Path) {
+    $m = @{}
+    Get-Content $Path -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_ -match '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $m[$matches[1]] = $matches[2].Trim().Trim('"') }
+    }
+    $m
 }
-if (-not $AppId) { $AppId = if ($envMap.PURVIEW_APP_LOCATION_ID) { $envMap.PURVIEW_APP_LOCATION_ID } else { $envMap.AGENT365_AGENT_ID } }
-if (-not $AppName) { $AppName = if ($envMap.AGENT365_AGENT_NAME) { $envMap.AGENT365_AGENT_NAME } else { 'Agent' } }
-if (-not $AppId) { throw 'No app ID: set AGENT365_AGENT_ID (or PURVIEW_APP_LOCATION_ID) in .env, or pass -AppId.' }
+function Get-AppLocation($m) { if ($m.PURVIEW_APP_LOCATION_ID) { $m.PURVIEW_APP_LOCATION_ID } else { $m.AGENT365_AGENT_ID } }
 
-# Every agent instance of the blueprint (.env + .env.agent* overlays from New-AgentInstance.ps1) is one app location.
-$apps = [ordered]@{ $AppId = $AppName }
-Get-ChildItem $root -Filter '.env.agent*' -File -ErrorAction SilentlyContinue | Where-Object Name -notlike '*.example' | ForEach-Object {
-    $o = @{}
-    Get-Content $_.FullName | ForEach-Object { if ($_ -match '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $o[$matches[1]] = $matches[2].Trim().Trim('"') } }
-    $id = if ($o.PURVIEW_APP_LOCATION_ID) { $o.PURVIEW_APP_LOCATION_ID } else { $o.AGENT365_AGENT_ID }
-    if ($id -and -not $apps.Contains($id)) { $apps[$id] = if ($o.AGENT365_AGENT_NAME) { $o.AGENT365_AGENT_NAME } else { $_.Name } }
+$apps = [ordered]@{}
+if ($AppId) {
+    $apps[$AppId] = if ($AppName) { $AppName } else { 'Agent' }
+} elseif ($AllInstances) {
+    # Every agent instance of the blueprint (.env + .env.agent* overlays from New-AgentInstance.ps1) is one app location.
+    @(Get-Item (Join-Path $root '.env') -ErrorAction SilentlyContinue) +
+    @(Get-ChildItem $root -Filter '.env.agent*' -File -ErrorAction SilentlyContinue | Where-Object Name -notlike '*.example') |
+        Where-Object { $_ } | ForEach-Object {
+            $o = Read-EnvMap $_.FullName
+            $id = Get-AppLocation $o
+            if ($id -and -not $apps.Contains($id)) { $apps[$id] = if ($o.AGENT365_AGENT_NAME) { $o.AGENT365_AGENT_NAME } else { $_.Name } }
+        }
+} else {
+    $path = if ([IO.Path]::IsPathRooted($EnvFile)) { $EnvFile } else { Join-Path $root $EnvFile }
+    if (-not (Test-Path $path)) {
+        throw "No $EnvFile. Create {{AGENT_NAME}}-3 first: .\scripts\New-AgentInstance.ps1 -Name '{{AGENT_NAME}}-3 Agent' -Port 8002 (or pass -AppId / -AllInstances)."
+    }
+    $o = Read-EnvMap $path
+    $id = Get-AppLocation $o
+    if (-not $id) { throw "$EnvFile has no AGENT365_AGENT_ID (or PURVIEW_APP_LOCATION_ID). Pass -AppId." }
+    $apps[$id] = if ($AppName) { $AppName } elseif ($o.AGENT365_AGENT_NAME) { $o.AGENT365_AGENT_NAME } else { $EnvFile }
 }
+if ($apps.Count -eq 0) { throw 'No agent app ID found. Pass -AppId, -EnvFile, or register an agent first.' }
 $locations = ConvertTo-Json -Compress -Depth 5 @($apps.GetEnumerator() | ForEach-Object { @{
     Workload = 'Applications'; Location = $_.Key; LocationDisplayName = $_.Value
     LocationSource = 'Entra'; LocationType = 'Individual'
@@ -98,7 +119,8 @@ if ($rule) {
 }
 
 Write-Host ""
-Write-Host "Policy sync can take up to ~1 hour. Check it's applied to the agent:" -ForegroundColor Cyan
-Write-Host "  1. Sign in at http://localhost:8000 (agent 2: :8001), then open /api/purview/scopes on the same port"
+Write-Host "Policy sync can take up to ~1 hour. Check it's applied to {{AGENT_NAME}}-3:" -ForegroundColor Cyan
+Write-Host "  1. Sign in at http://localhost:8002, then open http://localhost:8002/api/purview/scopes"
 Write-Host "     -> modes.uploadText should be 'evaluateInline'"
-Write-Host "  2. Ask 'weather in San Francisco' (allowed) then 'weather in Dallas' (blocked)."
+Write-Host "  2. Ask the San Francisco query (allowed) then the Dallas weather query (blocked before the LLM)."
+Write-Host "  3. {{AGENT_NAME}} (http://localhost:8001) is not targeted: the Dallas weather query is answered."

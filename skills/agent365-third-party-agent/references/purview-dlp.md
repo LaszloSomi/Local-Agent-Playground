@@ -39,8 +39,10 @@ The portal UI can't create inline-blocking DLP for Entra-registered apps. A poli
    `New-DlpCompliancePolicy -Locations <Entra app JSON> -EnforcementPlanes Application`, then
    `New-DlpComplianceRule -ContentContainsSensitiveInformation @{Name=<SIT>} -RestrictAccess @(@{setting='UploadText';value='Block'},@{setting='DownloadText';value='Block'}) -GenerateAlert`.
    The location JSON is `[{"Workload":"Applications","Location":"<agent app id>","LocationDisplayName":"<name>"}]`.
+   By default it targets only the agent in `-EnvFile .env.agent3` (DemoAgent3), so DemoAgent2 stays untargeted for the
+   comparison. `-AppId` targets one specific app; `-AllInstances` targets `.env` plus every overlay.
 3. Wait for propagation, typically 15 to 60 minutes. The protectionScopes ETag changes, and the next compute returns `evaluateInline`.
-4. Demo: "weather in San Francisco" is answered (`inline-allowed`). "weather in Dallas" returns the block message
+4. Demo on DemoAgent3: the San Francisco query is answered (`inline-allowed`). The Dallas weather query returns the block message
    (`inline-blocked`). Show the DLP alert and the AI activities row in Purview.
 
 Prerequisites: Purview pay-as-you-go billing or DSPM for AI may need to be enabled. Opt in under DSPM → Getting started.

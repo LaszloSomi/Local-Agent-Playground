@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-# Optional per-instance overlay (e.g. .env.agent2) loaded first so it wins; .env then fills in the shared values.
+# Optional per-instance overlay (e.g. .env.agent1 / .env.agent3) loaded first so it wins; .env then fills in the shared values.
 # Lets several agent identities from one blueprint run side by side (different ports, same web client/LLM).
 if os.getenv("AGENT_ENV_FILE"):
     load_dotenv(os.getenv("AGENT_ENV_FILE"))
@@ -17,7 +17,7 @@ def _bool(name: str, default: bool = False) -> bool:
 @dataclass(frozen=True)
 class Settings:
     app_host: str = os.getenv("APP_HOST", "localhost")
-    app_port: int = int(os.getenv("APP_PORT", "8000"))
+    app_port: int = int(os.getenv("APP_PORT", "8001"))
     session_secret: str = os.getenv("SESSION_SECRET", "dev-only-secret")
     auth_enabled: bool = _bool("AUTH_ENABLED", False)
 
@@ -38,7 +38,7 @@ class Settings:
 
     web_client_id: str = os.getenv("WEB_CLIENT_ID", "")
     web_client_secret: str = os.getenv("WEB_CLIENT_SECRET", "")
-    web_redirect_uri: str = os.getenv("WEB_REDIRECT_URI", "http://localhost:8000/auth/callback")
+    web_redirect_uri: str = os.getenv("WEB_REDIRECT_URI", "http://localhost:8001/auth/callback")
 
     a365_exporter: bool = _bool("ENABLE_A365_OBSERVABILITY_EXPORTER", False)
     otlp_local_endpoint: str = os.getenv("OTLP_LOCAL_ENDPOINT", "")

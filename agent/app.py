@@ -1,4 +1,4 @@
-"""FastAPI web chat for the Laszlo-AgentRegistryDemo1 3rd-party agent."""
+"""FastAPI web chat for the DemoAgent 3rd-party weather agent."""
 import logging
 import os
 import secrets
@@ -78,7 +78,7 @@ def _agent_details() -> AgentDetails:
         agent_description=settings.agent_description,
         agent_blueprint_id=settings.blueprint_id or None,
         tenant_id=settings.tenant_id or "local-dev-tenant",
-        provider_name="Laszlo Demo ISV (LangGraph)",
+        provider_name="Demo ISV (LangGraph)",
         agent_version="1.0.0",
     )
 

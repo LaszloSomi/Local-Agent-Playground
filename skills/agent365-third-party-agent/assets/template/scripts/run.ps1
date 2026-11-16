@@ -2,15 +2,18 @@
 .SYNOPSIS
   Start Jaeger (local trace UI), make sure Ollama is running, then start the agent web app.
 .EXAMPLE
-  .\scripts\run.ps1                          # agent 1 on :8000 (.env)
-  .\scripts\run.ps1 -EnvFile .env.agent2     # agent 2 (same blueprint) on the port in .env.agent2
+  .\scripts\run.ps1 -EnvFile .env.agent1     # {{AGENT_NAME}}-1, local-only baseline on :8000
+  .\scripts\run.ps1                          # {{AGENT_NAME}} (.env, first registered identity) on :8001
+  .\scripts\run.ps1 -EnvFile .env.agent3     # {{AGENT_NAME}}-3 (same blueprint, DLP policy applied) on :8002
 #>
 param([switch]$NoJaeger, [string]$EnvFile)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
-$port = 8000
+$port = 8001
+$basePort = (Select-String -Path .env -Pattern '^APP_PORT=(\d+)' -ErrorAction SilentlyContinue).Matches.Groups[1].Value
+if ($basePort) { $port = [int]$basePort }
 if ($EnvFile) {
     $EnvFile = (Resolve-Path $EnvFile).Path
     $env:AGENT_ENV_FILE = $EnvFile

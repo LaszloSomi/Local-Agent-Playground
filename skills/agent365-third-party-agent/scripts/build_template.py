@@ -17,6 +17,7 @@ DEST = SKILL / "assets" / "template"
 
 INCLUDE_DIRS = ["agent", "web", "scripts", "tests", "docs"]
 INCLUDE_FILES = [".env.example", ".gitignore", "requirements.txt", "README.md"]
+EXCLUDE_DOCS = [("docs", "planning"), ("docs", "sprint4")]  # operator notes and the program's Word manual
 SKIP = re.compile(r"(__pycache__|\.pyc$|\.log$|^\.env$|a365\.generated|appsettings|^~\$)")
 TEXT = {".py", ".ps1", ".md", ".html", ".txt", ".json", ".example", ".gitignore", ".css", ".js"}
 GUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -64,7 +65,7 @@ def sanitize(text, rel: Path, ids, agent, provider, extra):
     for a, b in extra.items():
         text = text.replace(a, b)
     text = text.replace(provider, "{{PROVIDER_NAME}}")
-    # Numbered instances (e.g. "...Demo2" from New-AgentInstance.ps1) -> {{AGENT_NAME}}-2, before the base name.
+    # Sibling numbered agents (DemoAgent1 local baseline, DemoAgent3 from New-AgentInstance.ps1) -> {{AGENT_NAME}}-1/-3, before the base name.
     stem = re.sub(r"\d+$", "", agent)
     if stem != agent:
         text = re.sub(re.escape(stem) + r"(?!" + re.escape(agent[len(stem):]) + r"\b)(\d+)\b", r"{{AGENT_NAME}}-\1", text)
@@ -77,8 +78,8 @@ def sanitize(text, rel: Path, ids, agent, provider, extra):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("repo", type=Path)
-    ap.add_argument("--agent-name", default="Laszlo-AgentRegistryDemo1")
-    ap.add_argument("--provider", default="Laszlo Demo ISV")
+    ap.add_argument("--agent-name", default="DemoAgent2")
+    ap.add_argument("--provider", default="Demo ISV")
     ap.add_argument("--domain", default="contosotpm.onmicrosoft.com")
     ap.add_argument("--admin", default="admin")
     ap.add_argument("--extra-id", action="append", default=[], help="GUID=placeholder-name")
@@ -93,12 +94,13 @@ def main():
     if DEST.exists():
         shutil.rmtree(DEST)
     files = [a.repo / f for f in INCLUDE_FILES if (a.repo / f).exists()]
+    files += sorted(a.repo.glob(".env.*.example"))  # overlays: local-only .env.agent1.example, registered .env.agent3.example
     for d in INCLUDE_DIRS:
         files += [p for p in (a.repo / d).rglob("*") if p.is_file()]
     n = 0
     for src in files:
         rel = src.relative_to(a.repo)
-        if rel.parts[:3] == ("docs", "deck", "build") or rel.parts[:2] == ("docs", "planning"):
+        if rel.parts[:3] == ("docs", "deck", "build") or rel.parts[:2] in EXCLUDE_DOCS:
             continue
         if src.suffix not in TEXT and src.name not in TEXT:
             continue
@@ -108,6 +110,10 @@ def main():
         out.parent.mkdir(parents=True, exist_ok=True)
         if src.suffix in TEXT or src.name in TEXT:
             text = sanitize(src.read_text(encoding="utf-8"), rel, ids, a.agent_name, a.provider, extra)
+            if rel == Path("README.md"):
+                # The excluded folders aren't in the template, so drop the README lines that link to them.
+                text = "".join(ln for ln in text.splitlines(keepends=True)
+                               if not any("/".join(d) + "/" in ln for d in EXCLUDE_DOCS))
             out.write_bytes(text.encode("utf-8"))
         else:
             shutil.copy2(src, out)

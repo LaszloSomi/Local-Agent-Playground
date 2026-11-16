@@ -1,4 +1,4 @@
-"""FastAPI web chat for the {{AGENT_NAME}} 3rd-party agent."""
+"""FastAPI web chat for the {{AGENT_NAME}} 3rd-party weather agent."""
 import logging
 import os
 import secrets

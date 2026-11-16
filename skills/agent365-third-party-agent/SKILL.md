@@ -1,6 +1,6 @@
 ---
 name: agent365-third-party-agent
-description: Build, register and demo a new third-party (non-Microsoft) AI agent with Microsoft Agent 365 on a local machine or VM. Scaffolds a working LangGraph + FastAPI agent from a proven template, then registers it in Entra Agent ID with the a365 CLI (blueprint, agent identity, OBO, inheritable permissions). Covers Agent 365 OpenTelemetry to Defender and Purview, Purview SDK (processContent) DLP blocking, Conditional Access for users and agents, a diagnostics tab, and customer walkthrough docs. Use whenever the user wants to create or clone an Agent 365 demo agent, bring a custom, ISV or LangGraph agent under Agent 365, use the a365 CLI, agent registry, blueprint or agent identity, wire microsoft-opentelemetry or the Agent 365 observability SDK, show agent activity in Purview or Defender, demo DLP or Conditional Access against an agent, or debug missing Agent 365 telemetry or Purview interactions, even if they don't say "skill".
+description: Build, register and demo a third-party (non-Microsoft) AI agent with Microsoft Agent 365, locally or on a VM. Scaffolds a LangGraph + FastAPI agent from a proven template, then registers it in Entra Agent ID and the Agent 365 registry with Microsoft's Agent 365 skills (a365-setup, make-a365-agent) and the a365 CLI (blueprint, agent identity, OBO, inheritable permissions). Covers Agent 365 OpenTelemetry to Defender and Purview, Purview SDK (processContent) DLP blocking, Conditional Access for users and agents, a diagnostics tab and customer walkthrough docs. Use whenever the user wants to create or clone an Agent 365 demo agent, bring a custom, ISV or LangGraph agent under Agent 365, use the a365 CLI or Agent 365 skills, agent registry, blueprint or agent identity, wire microsoft-opentelemetry or Agent 365 observability, show agent activity in Purview or Defender, demo DLP or Conditional Access on an agent, or debug missing Agent 365 telemetry or Purview interactions, even if they don't say "skill".
 ---
 
 # Agent 365 third-party agent: build, register, observe, govern
@@ -23,7 +23,9 @@ The phases below are built to surface those failures early.
 | `agent/purview.py`, `agent/guard.py` | Graph Purview APIs: protectionScopes/compute, processContent, contentActivities |
 | `agent/diagnostics.py`, `web/index.html` | Chat and Diagnostics tabs (token claims, identity, grants, CA policies, Purview scopes) |
 | `scripts/setup.ps1`, `scripts/run.ps1` | Install Python 3.12, Ollama, Jaeger and `.venv`; start everything |
-| `scripts/Configure-Entra.ps1` | Post-`a365 setup` wiring: web client app, consent, inheritable permissions, `.env` |
+| `scripts/Register-Agent.ps1`, `scripts/Install-Agent365Skills.ps1` | Install Microsoft's Agent 365 skills (`gh skill`), run `a365-setup` → `make-a365-agent` in GitHub Copilot CLI (blueprint, agent identity, registry record), then Configure-Entra |
+| `scripts/Configure-Entra.ps1` | Post-registration wiring, with or without `a365.config.json`: web client app, consent, inheritable permissions, `.env` |
+| `scripts/dev/Test-ConfigureEntra.ps1` | Offline harness: runs Configure-Entra against a fake tenant (both registration paths, re-runs, `-WhatIf`, `-IdsOnly`) |
 | `scripts/Sync-AgentPermissions.ps1` | Mirror blueprint grants and app roles onto every agent identity so the Entra Permissions blade matches the blueprint |
 | `scripts/Test-Readiness.ps1` | Read-only check that config is real, not placeholder (`-Tenant` also checks scopes) |
 | `scripts/New-PurviewDlpDemo.ps1`, `scripts/Grant-PurviewContentViewer.ps1` | DLP policy for the agent; role needed to read prompts |
@@ -39,7 +41,8 @@ Track these as todos. Each phase ends with a checkpoint you must actually observ
 
 Ask only what changes the build. Use ask_user, one question at a time:
 1. What does the agent do? Its tools must be simple, keyless public APIs or local logic, so the demo can't break on a key.
-2. Agent name (letters, digits, hyphens), provider/ISV name, and target folder.
+2. Agent name (3–20 letters, digits or hyphens, starting with a letter: Microsoft's Agent 365 skill rejects longer names),
+   provider/ISV name, and target folder.
 3. Tenant domain, and whether the presenter has Global Admin plus an **assigned** Microsoft 365 E7 or Agent 365 license.
    Without an assigned license the service returns 200 but drops all telemetry (`tenant_not_licensed`).
 4. LLM: local Ollama (default `qwen2.5:7b`, no key) or GitHub Models (`GITHUB_TOKEN`).
@@ -61,29 +64,42 @@ Then follow `references/customize.md`. In short:
 
 Don't touch auth, telemetry, Purview or diagnostics code unless you have a reason. It encodes the fixes listed under "Rules you must not relearn".
 
-**Checkpoint 1:** run `.\scripts\setup.ps1` and `.\scripts\run.ps1`. Ask a domain question at http://localhost:8000. A trace with root `invoke_agent` and `chat` / `execute_tool` children appears in Jaeger (http://localhost:16686).
+**Checkpoint 1:** run `.\scripts\setup.ps1` and `.\scripts\run.ps1 -EnvFile .env.agent1` (the local-only DemoAgent1 baseline). Ask a domain question at http://localhost:8000. A trace with root `invoke_agent` and `chat` / `execute_tool` children appears in Jaeger (http://localhost:16686).
 Run the tests with `$env:AUTH_ENABLED='false'; $env:ENABLE_A365_OBSERVABILITY_EXPORTER='true'; .\.venv\Scripts\python.exe -m unittest discover tests`.
 
 ### Phase 2: Register in Entra and Agent 365
 
-Read `references/registration.md`. The sequence:
+Read `references/registration.md`. Registration uses Microsoft's
+[Agent 365 skills](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/agent-365-skills), which drive the a365 CLI:
 1. `az login --tenant <domain> --allow-no-subscriptions`.
-2. `a365 setup requirements`.
-3. `a365 config init` (writes `a365.config.json`).
-4. `a365 setup all --agent-name <Name> --authmode obo --dry-run`, then for real.
+2. `.\scripts\Register-Agent.ps1 -AgentName <Name>` (the demo uses `DemoAgent2` on :8001; rehearse with `-PrintOnly`). It installs `microsoft/agent365-skills`
+   with `gh skill`, prints the answer sheet and starts GitHub Copilot CLI with "set up this project for Agent 365".
+   `a365-setup` checks the prerequisites, then `make-a365-agent` shows the `a365 setup all --agent-name <Name> --authmode obo`
+   dry run and runs it. Answers: detection **yes**, **1 Register**, **1 OBO**, hosting **3 Skip**, dry run **yes**,
+   **skip** the observability and WorkIQ add-ons, then `/exit`. It's interactive: run it in a real console (or open the
+   terminal canvas) and let the user answer and approve each command. If the `a365-setup` skill is available to you
+   directly, you can invoke it with the same answers instead, then run `Register-Agent.ps1 -SkipLaunch`.
+3. The script checks `a365.generated.config.json` and runs `.\scripts\Configure-Entra.ps1 -UseAzCli`.
 
-The CLI creates the blueprint, agent identity, registry entry and OtelWrite grant.
+The skill creates the blueprint, agent identity and registry entry **without** writing `a365.config.json`, so later
+`a365` commands need `--agent-name` (and `--tenant-id`); the template scripts pass them. Newer CLI versions no longer
+grant `Agent365.Observability.OtelWrite`; Configure-Entra adds it.
+Fallback when Copilot CLI or the skill isn't usable: `a365 config init`, `a365 setup requirements`, then
+`a365 setup all --agent-name <Name> --authmode obo` (`--dry-run` first) and `Configure-Entra.ps1 -UseAzCli`
+(`docs/02-register.md` step 2b). Both paths create the same objects.
 
-Then run `.\scripts\dev\Test-ConfigureEntra.ps1`, an offline harness with a fake Graph that needs `a365.generated.config.json` from step 4.
-After that, run `.\scripts\Configure-Entra.ps1 -UseAzCli`. It handles:
+`Configure-Entra.ps1` handles:
 - The web client app the browser signs into (agent blueprints and agent identities can't do `/authorize`).
 - Tenant-wide consent.
 - **Inheritable blueprint permissions** (Graph Purview scopes, OtelWrite, Power Platform) via `a365 setup permissions custom`.
 - Writing `.env` with `AUTH_ENABLED=true` and the exporter turned on.
 
+Changing it? `.\scripts\dev\Test-ConfigureEntra.ps1` runs it offline against a fake Graph, `az` and `a365` (both
+registration paths, a re-run, a name override, `-WhatIf`, `-IdsOnly`). It needs no tenant and no generated config.
+
 **Checkpoint 2:** `.\scripts\Test-Readiness.ps1 -Tenant` reports all OK. The registry record exists (`GET /beta/copilot/agentRegistrations/{id}`). Restart the app, sign in, and check that the header shows the user.
 
-If the user wants more agents on the same blueprint, run `.\scripts\New-AgentInstance.ps1 -Name "<X> Agent" -Port 8001`, then `.\scripts\run.ps1 -EnvFile .env.agent2`. The script is idempotent and covers the identity, redirect URI, registry record and overlay `.env`. Permissions are inherited, so the new agent needs no consent. See "More agent instances" in `references/registration.md`.
+If the user wants more agents on the same blueprint, run `.\scripts\New-AgentInstance.ps1 -Name "<X> Agent" -Port 8002` (the demo uses `-Name "DemoAgent3 Agent"`), then `.\scripts\run.ps1 -EnvFile .env.agent3`. The script is idempotent and covers the identity, redirect URI, registry record and overlay `.env`. Permissions are inherited, so the new agent needs no consent. See "More agent instances" in `references/registration.md`.
 
 ### Phase 3: Observability to Defender, Purview and MAC
 
@@ -94,7 +110,7 @@ Read `references/observability.md`. Telemetry goes to Jaeger and Agent 365 **ind
 ### Phase 4: Purview SDK and DLP (prompts and responses)
 
 Read `references/purview-dlp.md`. OpenTelemetry is **telemetry only**. Policy evaluation of prompt and response text happens only through the Purview SDK. That means Graph `processContent`, called OBO as the agent identity, before the LLM (uploadText) and after it (downloadText).
-Create the sensitive info type (SIT), then run `.\scripts\New-PurviewDlpDemo.ps1`. DLP for Entra-registered apps must be created in PowerShell. A policy built in the portal only evaluates offline and never blocks.
+Create the sensitive info type (SIT), then run `.\scripts\New-PurviewDlpDemo.ps1`. It targets only the agent in `-EnvFile` (default `.env.agent3`, DemoAgent3); use `-AllInstances` or `-AppId` to change that. DLP for Entra-registered apps must be created in PowerShell. A policy built in the portal only evaluates offline and never blocks.
 
 **Checkpoint 4:** the allowed prompt returns `purview: prompt:inline-allowed`. The blocked prompt returns the block message, and the DLP alert or activity appears in Purview.
 
@@ -116,18 +132,19 @@ Start the administrator at `docs/admin-validation.md`: it records deployment imp
 setup order, validation evidence and cleanup limitations. Do not describe passing configuration
 checks as proof of cloud delivery. Conditional Access remains a manual design until actually tested.
 
-**Three-agent comparison:** present Agent3 (local baseline) → Agent2 (registered/observable) →
-Agent1 (governed). Agent1/2 share a blueprint and keep both SDKs enabled; target only Agent1 with
-the Dallas-block rule. Agent3 uses a separate local-only overlay with auth, Agent 365 export and
-Purview disabled. This is an intended setup, not something the template provisions automatically.
-The current DLP script includes every `.env.agent*` instance, even with `-AppId`; review/change
-policy targeting before using the contrasting-policy story. A collection policy can capture
-Agent2 content without applying the Dallas-block rule.
+**Three-agent comparison:** present DemoAgent1 (no integration, :8000, `.env.agent1`) → DemoAgent2
+(Entra + observability, :8001, `.env`) → DemoAgent3 (Entra + observability + manageability, :8002,
+`.env.agent3`). DemoAgent2/3 share a blueprint and keep both SDKs enabled; the DLP policy is applied
+only to DemoAgent3, so the Dallas weather query is blocked there and answered on DemoAgent1/2, while
+the San Francisco query works on all three. DemoAgent1 uses a local-only overlay with auth, Agent 365
+export and Purview disabled. A collection policy can capture DemoAgent2 content without the DLP block.
 
 **Presentation:** HTML diagram 11 and the presenter script contain the comparison.
 `docs/deck/Build-Deck.ps1` builds `docs/Agent365-Demo-Diagrams-clean.pptx` with a light background,
 generic DemoAgent names (including embedded diagram images) and generic author metadata.
-It needs Node/global pptxgenjs, Python playwright and Edge; `-Render` additionally needs PowerPoint.
+It needs Node/global pptxgenjs, Python playwright and Edge. Desktop PowerPoint is also needed for
+`-Render` or to preserve/add appendix slides. When replacing slides, use `-ArchiveSlides 1,6` with their
+current one-based numbers; later rebuilds preserve the existing appendix automatically.
 The template includes source/build scripts, not a prebuilt deck. Keep an operator-specific deck
 locally, Git-ignored; never overwrite it with the clean build.
 
@@ -137,8 +154,7 @@ operator planning notes and private decks. Gitignore does not protect ZIP upload
 Diagnostics directory/CA data is visible to all signed-in demo users when `DIAG_ADMIN_GRAPH=true`;
 keep the app local and use synthetic content.
 
-**Cleanup:** reset currently stops only ports 8000/16686. Stop additional instances by verified PID
-and separately review/remove extra identities, DLP/CA policies, SITs, content-viewer membership
+**Cleanup:** reset stops ports 8000, 8001, 8002 and 16686 by verified PID. Separately review/remove extra identities, DLP/CA policies, SITs, content-viewer membership
 and billing resources. Generated configs/overlays can retain secrets and stale IDs.
 
 ## Rules you must not relearn
@@ -152,6 +168,8 @@ Each of these cost hours or days. The reasons are in the references.
 - **OBO chain:** the user token Tc must have the blueprint audience (`api://<bp>/access_agent_as_user`). T1 is a raw POST with `fmi_path=<agentId>`, because MSAL Python lacks `fmi_path`. The OBO request uses `client_id=<agentId>` and `client_assertion=T1`.
 - **Expired user tokens:** they cause AADSTS500133 and endless exporter 401s. Refresh silently through the per-session MSAL cache, and have the resolver return `None` when the token is expired.
 - **The `a365 --authmode obo` grants are `Principal`-only** (just the admin who ran setup). Add tenant-wide consent or inheritable permissions so other users work.
+- **Skip Microsoft's `instrument-observability` and `purview-dlp-integration` add-ons for this template.** The first wires an app-only (S2S) exporter, but the template exports OBO as the agent identity with the delegated `OtelWrite` grant. The second targets the Agent 365 hosting SDK (`AgentApplication`); this FastAPI agent calls the Purview SDK in `agent/purview.py`.
+- **The skill runs config-free.** There's no `a365.config.json`, and the name must be 3–20 characters. Pass `--agent-name` and `--tenant-id` to `a365 cleanup`, `query-entra` and `setup permissions custom`. With a leftover `a365.generated.config.json` it asks Reuse or Create fresh, and Reuse skips `a365 setup all`.
 - **Inheritable permissions need `a365 setup permissions custom`.** The `az` token lacks `AgentIdentityBlueprint.UpdateAuthProperties.All`. Read them back via `/beta/applications/{bp}/microsoft.graph.agentIdentityBlueprint/inheritablePermissions`.
 - **The Entra Permissions blade doesn't show inherited permissions.** It lists only explicit grants. Run `Sync-AgentPermissions.ps1` so each agent identity holds the blueprint's AllPrincipals grants and app roles.
 - **Every `a365` call hits api.nuget.org** for an update check, which Defender network protection blocks with a toast. Use Graph for read-only checks.
@@ -161,7 +179,7 @@ Each of these cost hours or days. The reasons are in the references.
 - **Global Admin can't see prompt or response text in Purview.** Grant the *Data Security AI Content Viewers* role group (`Grant-PurviewContentViewer.ps1`), then sign out and back in after 15 to 30 minutes. `execute_tool` rows never carry content, by design.
 - **Restarting the app clears in-memory sessions.** Tell the presenter to sign in again.
 - **`Settings` is a frozen dataclass.** In tests, patch with `dataclasses.replace(settings, …)` and `patch.object(<module>, "settings", …)` in every module that imported it.
-- **Stop processes by exact PID** (`Get-NetTCPConnection -LocalPort 8000`), never by name.
+- **Stop processes by exact PID** (`Get-NetTCPConnection -LocalPort 8001`), never by name.
 
 ## Reference files
 
@@ -169,7 +187,7 @@ Each of these cost hours or days. The reasons are in the references.
 |---|---|
 | Explaining or changing the architecture or token flow | `references/architecture.md` |
 | Phase 1: adapting the template to a new domain | `references/customize.md` |
-| Phase 2: a365 CLI, Entra wiring, registry checks | `references/registration.md` |
+| Phase 2: Agent 365 skills, a365 CLI, Entra wiring, registry checks | `references/registration.md` |
 | Phase 3: SDK details, verification queries, Purview roles | `references/observability.md` |
 | Phase 4: Purview SDK calls, statuses, DLP policy | `references/purview-dlp.md` |
 | Phase 5: CA design for users and agent identities | `references/conditional-access.md` |

@@ -7,6 +7,8 @@
 
 .PARAMETER Tenant  Also run read-only tenant checks through the a365 CLI (uses its cached sign-in):
                    the blueprint's inheritable permissions and the agent identity's OtelWrite grant.
+                   Without a365.config.json (the Agent 365 skill's config-free setup) it passes
+                   --agent-name AGENT365_AGENT_NAME --tenant-id AGENT365_TENANT_ID from .env.
 #>
 [CmdletBinding()]
 param([switch]$Tenant)
@@ -37,9 +39,10 @@ $isGuid = { param($v) $v -and ($v -as [guid]) }
 
 Write-Host "`n--- Local demo (Jaeger) ---" -ForegroundColor Cyan
 $jaeger = $null -ne (Get-NetTCPConnection -LocalPort 16686 -State Listen -ErrorAction SilentlyContinue)
-$app    = $null -ne (Get-NetTCPConnection -LocalPort 8000  -State Listen -ErrorAction SilentlyContinue)
+$appPort = if ($e["APP_PORT"]) { $e["APP_PORT"] } else { "8001" }
+$app    = $null -ne (Get-NetTCPConnection -LocalPort $appPort -State Listen -ErrorAction SilentlyContinue)
 Line $jaeger "Jaeger listening on :16686"
-Line $app    "Agent app listening on :8000"
+Line $app    "Agent app (.env) listening on :$appPort"
 $realIds = (& $isGuid $e["AGENT365_AGENT_ID"]) -and (& $isGuid $e["AGENT365_TENANT_ID"])
 Line $realIds "Agent / tenant IDs configured in .env" $(if (-not $realIds) { "-> placeholders local-dev-agent / local-dev-tenant. Fix: Configure-Entra.ps1 -IdsOnly" })
 
@@ -59,10 +62,16 @@ foreach ($k in $checks.Keys) { Line $checks[$k] $k }
 
 if ($Tenant) {
     Write-Host "`n--- Tenant (read-only, a365 query-entra) ---" -ForegroundColor Cyan
+    # Config-free (skill) setups have no a365.config.json: name the agent and tenant explicitly
+    $q = @()
+    if (-not (Test-Path (Join-Path $root "a365.config.json"))) {
+        if ($e["AGENT365_AGENT_NAME"]) { $q += @("--agent-name", $e["AGENT365_AGENT_NAME"]) }
+        if (& $isGuid $e["AGENT365_TENANT_ID"]) { $q += @("--tenant-id", $e["AGENT365_TENANT_ID"]) }
+    }
     Push-Location $root
     try {
-        $bp = (a365 query-entra blueprint-scopes 2>&1) -join "`n"
-        $ai = (a365 query-entra instance-scopes 2>&1) -join "`n"
+        $bp = (a365 query-entra blueprint-scopes @q 2>&1) -join "`n"
+        $ai = (a365 query-entra instance-scopes @q 2>&1) -join "`n"
     } finally { Pop-Location }
     $inherit = [ordered]@{
         "Content.Process.User" = "Microsoft Graph"; "ContentActivity.Write" = "Microsoft Graph"
@@ -72,7 +81,7 @@ if ($Tenant) {
     foreach ($s in $inherit.Keys) {
         $ok = $bp -match "(?m)^\s+$([regex]::Escape($s))\s*$"
         $checks["Blueprint inheritable $s"] = $ok
-        Line $ok "Blueprint inheritable: $($inherit[$s]) $s" $(if (-not $ok) { "-> Fix: Configure-Entra.ps1 (step 'Blueprint inheritable permissions')" })
+        Line $ok "Blueprint inheritable: $($inherit[$s]) $s" $(if (-not $ok) { "-> Fix: Configure-Entra.ps1 -UseAzCli (step 'Blueprint inheritable permissions')" })
     }
     $ok = $ai -match "Agent365\.Observability\.OtelWrite"
     $checks["Agent identity OtelWrite grant"] = $ok
@@ -90,7 +99,8 @@ if ($exporting) {
     Write-Host " VERDICT: local configuration prerequisites are incomplete." -ForegroundColor Red
     Write-Host "          This script reads .env, not the running process's environment."
     Write-Host ""
-    Write-Host "          Fix:  .\scripts\Configure-Entra.ps1   (interactive, needs Global Admin)" -ForegroundColor Yellow
-    Write-Host "          Then: .\scripts\run.ps1  and sign in at http://localhost:8000"
+    Write-Host "          Fix:  .\scripts\Register-Agent.ps1   (Microsoft's Agent 365 skill, then Configure-Entra.ps1)" -ForegroundColor Yellow
+    Write-Host "          Agent already registered? .\scripts\Configure-Entra.ps1 -UseAzCli   (Global/Application Admin)" -ForegroundColor Yellow
+    Write-Host "          Then: .\scripts\run.ps1  and sign in at http://localhost:$appPort"
 }
 Write-Host ""

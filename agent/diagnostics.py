@@ -381,7 +381,8 @@ def collect(state: dict, user: dict | None) -> dict:
         "config": {
             "tenantId": settings.tenant_id, "agentName": settings.agent_name, "agentIdentityId": settings.agent_id,
             "blueprintId": settings.blueprint_id, "webClientId": settings.web_client_id,
-            "blueprintScope": settings.blueprint_scope, "agentRegistrationId": _registration_id(),
+            "blueprintScope": settings.blueprint_scope,
+            "agentRegistrationId": _registration_id() if settings.auth_enabled else None,
             "authEnabled": settings.auth_enabled, "observabilityExporter": settings.a365_exporter,
             "purviewEnabled": settings.purview_enabled, "mcpScope": settings.mcp_scope or None,
         },

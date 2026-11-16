@@ -13,7 +13,7 @@ It runs entirely on a laptop or VM: no Docker, no Azure hosting, no paid model.
 
 ```mermaid
 flowchart TB
-  U[User browser] -- "Entra sign-in (MSAL)" --> W["Web UI :8000<br/>FastAPI"]
+  U[User browser] -- "Entra sign-in (MSAL)" --> W["Web UI :8001 / :8002<br/>FastAPI"]
   W --> A["LangGraph agent<br/>Ollama qwen2.5:7b"]
   A -- tools --> OM["Open-Meteo / OSM Nominatim<br/>weather + geocode"]
   subgraph PVP["Purview SDK path: policy on prompt + response"]
@@ -47,11 +47,27 @@ flowchart TB
 
 ```powershell
 .\scripts\setup.ps1     # Python 3.12 venv, Ollama + model, Jaeger, .env
-.\scripts\run.ps1       # Jaeger :16686 + agent UI :8000
-.\scripts\run.ps1 -EnvFile .env.agent2   # optional 2nd agent identity (same blueprint) on :8001
+.\scripts\run.ps1 -EnvFile .env.agent1   # DemoAgent1: local-only baseline on :8000 + Jaeger :16686
 ```
 
-Open <http://localhost:8000> and ask *"What's the weather in San Francisco?"*. With `AUTH_ENABLED=false` (the default) there is no sign‑in and traces go only to Jaeger.
+Open <http://localhost:8000> and ask *"What's the weather in San Francisco?"*. DemoAgent1 has no sign‑in and its traces go only to Jaeger.
+
+The demo compares three instances of the same code:
+
+| Agent | Port | Env file | Integration |
+|---|---|---|---|
+| DemoAgent1 | 8000 | `.env.agent1` | None: local baseline, Jaeger only |
+| DemoAgent2 | 8001 | `.env` | Entra agent identity + Agent 365 observability (Purview SDK on, no DLP policy targeted) |
+| DemoAgent3 | 8002 | `.env.agent3` | Entra + observability + manageability: the demo DLP policy applied |
+
+After registration, start DemoAgent2 with `.\scripts\run.ps1` and DemoAgent3 with `.\scripts\run.ps1 -EnvFile .env.agent3`.
+
+To register it in your tenant, sign in with `az login` and run `.\scripts\Register-Agent.ps1 -AgentName DemoAgent2`.
+It uses Microsoft's [Agent 365 skills](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/agent-365-skills)
+in GitHub Copilot CLI to create the blueprint, agent identity and registry record, then wires up sign‑in and the SDK
+permissions. Add DemoAgent3 to the same blueprint with
+`.\scripts\New-AgentInstance.ps1 -Name "DemoAgent3 Agent" -Port 8002`, then apply the DLP policy to it with
+`.\scripts\New-PurviewDlpDemo.ps1`. See [docs/02-register.md](docs/02-register.md).
 
 > Once registered, `A365_VERBOSE=true` in `.env` makes `run.ps1` print `Exporting N spans to endpoint: …`
 > for each attempted batch. This line precedes the HTTP request and does not prove delivery.
@@ -66,9 +82,10 @@ It lists required access, deployment impact, the evidence for each stage and cle
 | Doc | Content |
 |---|---|
 | [docs/00-diagrams.html](docs/00-diagrams.html) | **All diagrams in one page** (high-level Agent 365 integration points, solution architecture, setup steps, identities, OBO sign-in, chat turn, telemetry routing, DLP, CA) for presenting |
-| [docs/Agent365-Demo-Diagrams-clean.pptx](docs/Agent365-Demo-Diagrams-clean.pptx) | Publication copy with generic agent names and author metadata, light background and talk track in speaker notes. Rebuild after editing `00-diagrams.html` with `docs\deck\Build-Deck.ps1` (add `-Render` for PNG previews); the operator-specific original is kept locally and ignored |
+| [docs/Agent365-Demo-Diagrams-clean.pptx](docs/Agent365-Demo-Diagrams-clean.pptx) | Publication copy with generic agent names and author metadata, light background and talk track in speaker notes. Superseded slides are retained in a labeled appendix. Rebuild after editing `00-diagrams.html` with `docs\deck\Build-Deck.ps1` (add `-Render` for PNG previews; `-ArchiveSlides 1,6` archives those existing slide numbers). Rebuilds preserve the appendix; the operator-specific original is kept locally and ignored |
+| [docs/sprint4/A365 Sprint 4 - SDK and agent identity.docx](docs/sprint4/A365%20Sprint%204%20-%20SDK%20and%20agent%20identity.docx) | Lighthouse PoV Sprint 4 walkthrough manual (Word): executive summary, solution architecture, requirements, setup activities 01–11, validation checkpoints and appendices, with screenshot placeholders to fill in from the customer's tenant. Rebuild after editing `docs/sprint4/src/` or `00-diagrams.html` with `docs\sprint4\Build-Sprint4Doc.ps1` (prerequisites are in its header; add `-Pdf` for a review PDF in the ignored `docs\sprint4\build` folder) |
 | [docs/01-run-agent.md](docs/01-run-agent.md) | Install, run and smoke‑test the agent locally (no tenant needed) |
-| [docs/02-register.md](docs/02-register.md) | Register the agent in Entra ID / Agent 365 with the `a365` CLI, including the Purview SDK permissions, with a portal checkpoint after each step |
+| [docs/02-register.md](docs/02-register.md) | Register the agent in Entra ID / Agent 365 with Microsoft's Agent 365 skill (or the `a365` CLI by hand), including the Purview SDK permissions, with a portal checkpoint after each step |
 | [docs/03-observability.md](docs/03-observability.md) | OpenTelemetry: Jaeger → Defender advanced hunting → Purview → M365 admin center, plus troubleshooting |
 | [docs/05-phase2-dlp-ca.md](docs/05-phase2-dlp-ca.md) | Purview SDK + DLP (San Francisco allowed, Dallas blocked), and the Conditional Access design |
 | [docs/presenter-script.md](docs/presenter-script.md) | Customer walkthrough talk track with timing cues |
@@ -79,7 +96,7 @@ It lists required access, deployment impact, the evidence for each stage and cle
 `Configure-Entra.ps1` makes the Graph Purview scopes (`ProtectionScopes.Compute.User`, `Content.Process.User`,
 `ContentActivity.Write`) inheritable permissions on the blueprint, and the agent calls `protectionScopes/compute` +
 `processContent` on every prompt and response (as the agent identity, OBO the user). DSPM for AI sees the
-prompt/response text and a DLP policy can block it (weather for San Francisco allowed, Dallas blocked). See
+prompt/response text and a DLP policy can block it (on DemoAgent3: San Francisco query allowed, Dallas weather query blocked). See
 [docs/05-phase2-dlp-ca.md](docs/05-phase2-dlp-ca.md).
 
 **Phase 2 (not built yet):** **Conditional Access** (Alice on a compliant device or corporate network allowed; Bob blocked).
@@ -101,9 +118,14 @@ agent/
   verify_spans.py     prove spans pass the Agent 365 exporter filters, offline
 web/index.html        chat UI + Diagnostics tab
 scripts/
-  setup.ps1           bootstrap (idempotent)
-  run.ps1             start Jaeger + Ollama + app (-EnvFile .env.agent2 = 2nd instance)
-  Configure-Entra.ps1 post-registration wiring (scope, web client app, consent, .env)
+  setup.ps1           bootstrap (idempotent); also installs Microsoft's Agent 365 skills
+  run.ps1             start Jaeger + Ollama + app (-EnvFile .env.agent1 = DemoAgent1, .env.agent3 = DemoAgent3)
+  Install-Agent365Skills.ps1
+                      gh skill install microsoft/agent365-skills (GitHub Copilot or Claude Code)
+  Register-Agent.ps1  register with Microsoft's Agent 365 skill in Copilot CLI (blueprint, agent identity,
+                      registry record), then run Configure-Entra.ps1; -PrintOnly rehearses
+  Configure-Entra.ps1 post-registration wiring (scope, web client app, consent, .env); works with the
+                      skill's output or a manual a365.config.json
                       -UseAzCli reuses the `az login` session (no interactive prompt)
                       -IdsOnly writes just the real IDs, no admin sign-in
   New-AgentInstance.ps1
@@ -113,14 +135,15 @@ scripts/
                       mirror the blueprint's grants + app roles onto every agent identity
                       (so Entra admin center > Permissions matches the blueprint)
   New-PurviewDlpDemo.ps1
-                      DLP policy (Dallas blocked) for every agent instance
+                      DLP policy (Dallas weather query blocked) for DemoAgent3 (-AllInstances: every instance)
   Test-Readiness.ps1  read-only local configuration check (not proof of delivery)
   Grant-PurviewContentViewer.ps1
                       grant a user the Purview role needed to READ prompt/response
                       text in Activity explorer (Global Admin alone is not enough)
                       -CheckOnly reports current membership, changes nothing
   dev/
-    Test-ConfigureEntra.ps1  offline harness: runs Configure-Entra.ps1 against a fake Graph
+    Test-ConfigureEntra.ps1  offline harness: runs Configure-Entra.ps1 against a fake tenant (skill and
+                             manual CLI output, re-run, name override, -WhatIf, -IdsOnly)
   reset.ps1           local reset; -Tenant for full cleanup
 tests/                unit tests (offline; _fixture_env.py fakes blank IDs)
 skills/agent365-third-party-agent/
@@ -130,7 +153,8 @@ skills/agent365-third-party-agent/
 ## Reuse: build a new agent with the skill
 
 `skills/agent365-third-party-agent` packages this project as a sanitized template, plus every lesson learned
-(registration, observability, Purview SDK and DLP, CA, diagnostics, troubleshooting). It's installed at
+(registration, observability, Purview SDK and DLP, CA, diagnostics, troubleshooting). It's this repo's own skill, not
+one of Microsoft's: the new agent still registers through Microsoft's Agent 365 skills (`Register-Agent.ps1`). It's installed at
 `~\.copilot\skills\agent365-third-party-agent`. Ask Copilot something like *"create a new Agent 365 agent that looks up stock prices"*, or scaffold directly:
 
 ```powershell

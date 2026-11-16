@@ -15,8 +15,10 @@ The Purview SDK (Microsoft Graph Purview APIs) is **built into both the registra
 
 ## A. Purview SDK and DLP: San Francisco allowed, Dallas blocked
 
-**Demo:** Alice asks *"weather in San Francisco"* → answer. Alice asks *"weather in Dallas"* → *"Blocked by your
-organization's data protection policy (Microsoft Purview)."* Nothing about Dallas is in the agent code; it's a Purview policy.
+**Demo:** on **{{AGENT_NAME}}-3** (DLP policy applied), Alice asks the San Francisco query (*"weather in San Francisco"*) →
+answer. Alice asks the Dallas weather query (*"weather in Dallas"*) → *"Blocked by your organization's data protection
+policy (Microsoft Purview)."* The same query on **{{AGENT_NAME}}** (same code and blueprint, policy not applied) is answered.
+Nothing about Dallas is in the agent code; it's a Purview policy targeted at one agent identity.
 
 ### What the agent does on every turn (`agent/purview.py`, `agent/guard.py`)
 
@@ -44,7 +46,7 @@ organization's data protection policy (Microsoft Purview)."* Nothing about Dalla
 | `PURVIEW_LOG_WHEN_UNSCOPED` | `true` | Send `contentActivities` when no policy applies |
 | `PURVIEW_FAIL_CLOSED` | `false` | `true` blocks the turn if an inline check fails (production); `false` fails open (demo) |
 
-### Set up the Dallas policy
+### Apply the DLP policy to {{AGENT_NAME}}-3
 
 1. Prerequisites: Purview pay-as-you-go billing linked, DSPM for AI turned on, auditing on.
    Install `ExchangeOnlineManagement` with `Install-Module ExchangeOnlineManagement -Scope CurrentUser`.
@@ -58,12 +60,12 @@ organization's data protection policy (Microsoft Purview)."* Nothing about Dalla
    .\scripts\New-PurviewDlpDemo.ps1 -UserPrincipalName admin@contoso.onmicrosoft.com
    ```
 
-   This creates a policy with location `Applications` / `Entra` = the agent identity app ID, `-EnforcementPlanes Application`,
-   and a rule with `-RestrictAccess UploadText=Block, DownloadText=Block` when the SIT matches.
-   **Scope warning:** the script includes all `.env.agent*` instances, not only the base agent.
-   Supplying `-AppId` does not exclude overlays. For the Agent1-blocked/Agent2-unblocked comparison,
-   review and change policy targeting first; do not apply the current script unchanged.
-4. Wait for sync (up to ~1 hour). Sign in, open `http://localhost:8000/api/purview/scopes`, and check that
+   This creates a policy with location `Applications` / `Entra` = {{AGENT_NAME}}-3's agent identity app ID (read from
+   `.env.agent3`), `-EnforcementPlanes Application`, and a rule with `-RestrictAccess UploadText=Block, DownloadText=Block`
+   when the SIT matches. {{AGENT_NAME}} (`.env`) is deliberately **not** a location, so the comparison shows the effect of
+   policy targeting, not of a disabled SDK. Use `-EnvFile <overlay>` or `-AppId <id>` to target another instance, or
+   `-AllInstances` to target every registered instance. Re-running the script replaces the policy's locations.
+4. Wait for sync (up to ~1 hour). Sign in to {{AGENT_NAME}}-3, open `http://localhost:8002/api/purview/scopes`, and check that
    `modes.uploadText` = `evaluateInline`. If it stays `evaluateOffline` or `none`, the policy isn't applied to this
    app ID or user yet.
 5. To see prompts and responses in Activity explorer even without DLP, add a DSPM for AI **collection policy** that
@@ -71,11 +73,15 @@ organization's data protection policy (Microsoft Purview)."* Nothing about Dalla
 
 ### Show it
 
-1. *weather in San Francisco* → answer; meta line shows `purview: prompt:inline-allowed · response:inline-allowed`.
-2. *weather in Dallas* → red "Blocked by your organization's data protection policy (Microsoft Purview)."; the LLM
+On {{AGENT_NAME}}-3 (<http://localhost:8002>), signed in as the demo user:
+
+1. **San Francisco query** (*weather in San Francisco*) → answer; meta line shows `purview: prompt:inline-allowed · response:inline-allowed`.
+2. **Dallas weather query** (*weather in Dallas*) → red "Blocked by your organization's data protection policy (Microsoft Purview)."; the LLM
    and tools never ran (check Jaeger: no `Chat`/`execute_tool` spans under that `invoke_agent`).
 3. Purview → DSPM for AI → **Activity explorer**: the prompt/response text and the DLP rule match
    (can take 30–60 min). Purview → DLP **Alerts** → the alert; Defender XDR → Incidents & alerts.
+4. Contrast: the same Dallas weather query on {{AGENT_NAME}} (<http://localhost:8001>) is answered, because the
+   DLP policy is not applied to that agent identity. {{AGENT_NAME}}-1 (<http://localhost:8000>) answers too, with `purview: disabled`.
 
 ### Troubleshooting
 
@@ -83,9 +89,9 @@ organization's data protection policy (Microsoft Purview)."* Nothing about Dalla
 |---|---|
 | `purview: token-error: ... AADSTS65001` | Inherited Graph scopes not consented. Rerun `Configure-Entra.ps1` (step 6b), then `Test-Readiness.ps1 -Tenant` |
 | `purview: prompt:error: ... HTTP 403` | Token lacks the scope, or Purview billing / DSPM for AI isn't set up for the tenant |
-| Always `no-scope-activity-logged` | No policy covers this user and app ID. Check that `PURVIEW_APP_LOCATION_ID` equals the DLP policy location |
+| Always `no-scope-activity-logged` | Expected on {{AGENT_NAME}}. On {{AGENT_NAME}}-3: no policy covers this user and app ID. Check that `PURVIEW_APP_LOCATION_ID` equals the DLP policy location |
 | Always `offline-sent`, never blocks | The DLP policy was created in the portal (not `New-DlpComplianceRule`) or hasn't synced yet |
-| Dallas not blocked but scopes are inline | SIT keyword not matching yet (wait for replication) or the rule lacks `RestrictAccess ... Block` |
+| Dallas weather query not blocked but scopes are inline | SIT keyword not matching yet (wait for replication) or the rule lacks `RestrictAccess ... Block` |
 
 ## B. Conditional Access: Alice allowed, Bob blocked
 
@@ -97,7 +103,7 @@ Design:
 1. **Named location** `Corp network`: the office or VM public egress IP(s), marked as trusted.
 2. **CA policy** `Demo – Agent requires managed device or corp network`:
    - Users: a group with Alice and Bob (exclude break‑glass accounts)
-   - Target resources: `{{AGENT_NAME}}-WebClient` **and** the blueprint resource (`api://<blueprint>`)
+   - Target resources: `{{AGENT_NAME}}-WebClient` (the sign-in app shared by {{AGENT_NAME}} and {{AGENT_NAME}}-3) **and** the blueprint resource (`api://<blueprint>`)
    - Conditions: any location, **excluding** `Corp network`
    - Grant: **Require compliant device** (or hybrid‑joined)
    - Start in **report‑only**, then switch to **On** for the demo

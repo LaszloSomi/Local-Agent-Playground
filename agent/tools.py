@@ -17,7 +17,7 @@ WEATHER_CODES = {
 
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = "Laszlo-AgentRegistryDemo1/1.0 (Agent 365 demo)"
+USER_AGENT = "DemoAgent2/1.0 (Agent 365 demo)"
 
 
 def _geocode_address(query: str) -> dict | None:

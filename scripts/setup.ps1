@@ -1,12 +1,14 @@
 <#
 .SYNOPSIS
   One-time setup for the Agent 365 3rd-party agent demo (laptop or VM).
-  Installs Python 3.12, Ollama + model, Jaeger, creates .venv and .env.
+  Installs Python 3.12, Ollama + model, Jaeger, creates .venv and .env, and installs Microsoft's
+  Agent 365 skills (used by scripts\Register-Agent.ps1 to create and register the agent).
 #>
 param(
     [string]$Model = "qwen2.5:7b",
     [string]$JaegerVersion = "2.21.0",
-    [switch]$SkipOllama
+    [switch]$SkipOllama,
+    [switch]$SkipAgent365Skills
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -54,7 +56,18 @@ if (-not (Test-Path .env)) {
     Copy-Item .env.example .env
     $secret = -join ((1..48) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })
     (Get-Content .env) -replace '^SESSION_SECRET=.*', "SESSION_SECRET=$secret" | Set-Content .env
-    Write-Host "Created .env (edit it after registration — see docs\02-register.md)" -ForegroundColor Yellow
+    Write-Host "Created .env (registration fills in the rest - see docs\02-register.md)" -ForegroundColor Yellow
+}
+if ((Test-Path .env.agent1.example) -and -not (Test-Path .env.agent1)) {
+    Copy-Item .env.agent1.example .env.agent1
+    Write-Host "Created .env.agent1 (DemoAgent1, local-only on :8000)" -ForegroundColor Yellow
 }
 
-Write-Host "`nSetup complete. Next: .\scripts\run.ps1" -ForegroundColor Green
+if (-not $SkipAgent365Skills) {
+    # Registration only; the local agent runs without them, so a missing gh is a warning, not a failure.
+    try { & (Join-Path $PSScriptRoot "Install-Agent365Skills.ps1") }
+    catch { Write-Warning "Agent 365 skills not installed: $($_.Exception.Message) Install later: .\scripts\Install-Agent365Skills.ps1" }
+}
+
+Write-Host "`nSetup complete. Next: .\scripts\run.ps1  (local demo)" -ForegroundColor Green
+Write-Host "Register with Agent 365: .\scripts\Register-Agent.ps1  (Microsoft's a365-setup skill, docs\02-register.md)" -ForegroundColor Green

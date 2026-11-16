@@ -1,7 +1,9 @@
 """Render every diagram in docs/00-diagrams.html to PNG (light theme) and dump slide text to JSON.
 
 Usage: python docs/deck/export_diagrams.py   (serves the repo on a free port itself; uses installed Microsoft Edge)
+       python docs/deck/export_diagrams.py --native --out <folder>   (natural size and direction, for documents)
 """
+import argparse
 import json
 import pathlib
 import threading
@@ -11,7 +13,6 @@ from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = pathlib.Path(__file__).resolve().parent / "build"
-OUT.mkdir(exist_ok=True)
 
 # Deck-specific light palette, independent of the HTML page's selected theme.
 LIGHTER = """
@@ -38,8 +39,12 @@ header { display: none !important; }
 DECK_DIRECTION = {"d5": "LR", "d9": "LR", "d10": "LR"}
 
 
-def patch_html(html):
-    for sid, direction in DECK_DIRECTION.items():
+# Documents: lift the page's width cap so every diagram renders at its natural size.
+NATIVE_CSS = "main { max-width: none !important; }"
+
+
+def patch_html(html, directions=DECK_DIRECTION):
+    for sid, direction in directions.items():
         i = html.index(f'id="{sid}"')
         j = html.index("</pre>", i)
         html = html[:i] + html[i:j].replace("flowchart TB", f"flowchart {direction}", 1) + html[j:]
@@ -70,20 +75,31 @@ def serve():
 
 
 def main():
+    ap = argparse.ArgumentParser(description="Render docs/00-diagrams.html diagrams to PNG.")
+    ap.add_argument("--out", type=pathlib.Path, default=OUT, help="output folder (default: docs/deck/build)")
+    ap.add_argument("--native", action="store_true",
+                    help="keep each diagram's own direction and natural width (portrait documents) "
+                         "instead of the deck's 16:9 layout")
+    args = ap.parse_args()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    directions = {} if args.native else DECK_DIRECTION
     httpd = serve()
     url = f"http://127.0.0.1:{httpd.server_address[1]}/docs/00-diagrams.html?scoutTheme=light"
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge")
-        page = browser.new_page(viewport={"width": 1500, "height": 1800}, device_scale_factor=2)
+        width = 3200 if args.native else 1500
+        page = browser.new_page(viewport={"width": width, "height": 1800}, device_scale_factor=2)
         def _patch(route):
             resp = route.fetch()
-            route.fulfill(response=resp, body=patch_html(resp.text()), headers={"content-type": "text/html; charset=utf-8"})
+            route.fulfill(response=resp, body=patch_html(resp.text(), directions),
+                          headers={"content-type": "text/html; charset=utf-8"})
 
         page.route("**/docs/00-diagrams.html*", _patch)
         page.goto(url)
         page.wait_for_function("document.querySelectorAll('pre.mermaid').length === 0", timeout=60000)
         page.evaluate("document.documentElement.setAttribute('data-theme','light')")
-        page.add_style_tag(content=LIGHTER)
+        page.add_style_tag(content=LIGHTER + (NATIVE_CSS if args.native else ""))
         page.evaluate("async () => { await window.toggleTheme(); await window.toggleTheme(); }")
         page.wait_for_function("document.querySelectorAll('pre.mermaid').length === 0 && document.documentElement.getAttribute('data-theme')==='light'")
         page.wait_for_timeout(800)
@@ -95,13 +111,13 @@ def main():
         for m in meta:
             svg = page.locator(f"#{m['id']} .diagram svg")
             el = svg if svg.count() else page.locator(f"#{m['id']} .diagram")
-            path = OUT / f"{m['id']}.png"
+            path = out / f"{m['id']}.png"
             el.screenshot(path=str(path), omit_background=True)
             box = el.bounding_box()
             m["png"] = str(path)
             m["w"], m["h"] = box["width"], box["height"]
             print(m["id"], round(box["width"]), "x", round(box["height"]), m["title"])
-        (OUT / "slides.json").write_text(json.dumps({"bg": bg, "slides": meta}, indent=1, ensure_ascii=False), encoding="utf-8")
+        (out / "slides.json").write_text(json.dumps({"bg": bg, "slides": meta}, indent=1, ensure_ascii=False), encoding="utf-8")
         browser.close()
     httpd.shutdown()
 

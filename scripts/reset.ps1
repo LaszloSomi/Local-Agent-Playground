@@ -4,8 +4,9 @@
 
   Default      : stop the agent + Jaeger (Jaeger is in-memory, so traces are cleared) and clear the chat sessions.
   -Tenant      : ALSO remove everything the demo created in Entra / Agent 365
-                 (a365 cleanup -> blueprint, agent identity, registry entry; plus the <agent>-WebClient app),
-                 and reset .env back to AUTH_ENABLED=false.
+                 (a365 cleanup --agent-name AGENT365_AGENT_NAME -> blueprint and the agent identities created from it,
+                 registry entry; plus the <agent>-WebClient app), and reset .env back to AUTH_ENABLED=false.
+                 Works with or without a365.config.json (the Agent 365 skill's setup is config-free).
 #>
 [CmdletBinding()]
 param([switch]$Tenant)
@@ -14,7 +15,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root ".env"
 
 Write-Host "==> Stopping local processes" -ForegroundColor Cyan
-foreach ($port in 8000, 16686) {
+foreach ($port in 8000, 8001, 8002, 16686) {
     Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
         Select-Object -ExpandProperty OwningProcess -Unique |
         ForEach-Object { Write-Host "    port $port -> PID $_"; Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
@@ -24,11 +25,14 @@ if (-not $Tenant) { Write-Host "Local reset done. Start again with .\scripts\run
 
 $vals = @{}
 if (Test-Path $envFile) { Get-Content $envFile | ForEach-Object { if ($_ -match '^\s*([A-Z0-9_]+)\s*=(.*)$') { $vals[$matches[1]] = $matches[2].Trim() } } }
-$agentName = if ($vals["AGENT365_AGENT_NAME"]) { $vals["AGENT365_AGENT_NAME"] } else { "Laszlo-AgentRegistryDemo1" }
+$agentName = if ($vals["AGENT365_AGENT_NAME"]) { $vals["AGENT365_AGENT_NAME"] } else { "DemoAgent2" }
 
-Write-Host "==> a365 cleanup (blueprint, agent identity, registry entry)" -ForegroundColor Cyan
+Write-Host "==> a365 cleanup (blueprint, agent identities, registry entry)" -ForegroundColor Cyan
+# --agent-name works without a365.config.json; the CLI derives the names the same way as `a365 setup all --agent-name`
+$cleanupArgs = @("cleanup", "--agent-name", $agentName)
+if ($vals["AGENT365_TENANT_ID"] -as [guid]) { $cleanupArgs += @("--tenant-id", $vals["AGENT365_TENANT_ID"]) }
 Push-Location $root
-try { a365 cleanup --agent-name $agentName } finally { Pop-Location }
+try { a365 @cleanupArgs } finally { Pop-Location }
 
 if ($vals["WEB_CLIENT_ID"]) {
     Write-Host "==> Deleting web client app $($vals['WEB_CLIENT_ID'])" -ForegroundColor Cyan

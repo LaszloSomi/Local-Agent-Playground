@@ -1,44 +1,56 @@
 <#
 .SYNOPSIS
-  Post-registration Entra wiring for the demo (run AFTER `a365 setup all`).
+  Post-registration Entra wiring for the demo. Run it AFTER the agent exists in Entra and Agent 365:
+  .\scripts\Register-Agent.ps1 (Microsoft's Agent 365 skill, which runs `a365 setup all`) or a manual
+  `a365 setup all`. Works with or without a365.config.json - the skill's config-free run only leaves
+  a365.generated.config.json.
 
   1. Reuses the user scope `a365 setup` exposes on the blueprint (api://<blueprintAppId>/access_agent_as_user), or creates one
-  2. Adds a demo client secret to the blueprint (skipped if one is already in .env / generated config)
+  2. Blueprint client secret: reuses the one in .env or the CLI's DPAPI-protected copy in the generated config;
+     mints a 30-day 'local-demo' secret only when neither is usable
   3. Creates the "<agent>-WebClient" app registration the browser UI signs users into
      (redirect URI, secret, delegated permission to the blueprint scope, tenant-wide admin consent)
   4. Grants the agent identity tenant-wide delegated consent to Agent365.Observability.OtelWrite
+     (the skill's newer `setup all` skips it; the delegated/OBO exporter in this demo needs it)
   4b. Configures inheritable blueprint permissions (via the a365 CLI) so agent identities inherit them:
       Graph Content.Process.User / ContentActivity.Write / ProtectionScopes.Compute.User (Purview SDK),
       Agent365.Observability.OtelWrite, Power Platform Connectivity.Connections.Read
-  5. Writes every value into .env and switches AUTH_ENABLED / ENABLE_A365_OBSERVABILITY_EXPORTER to true
+  5. Writes every value into .env (including AGENT365_AGENT_NAME) and switches AUTH_ENABLED /
+     ENABLE_A365_OBSERVABILITY_EXPORTER to true
 
   Idempotent: re-running reuses existing objects and only creates secrets that are missing from .env.
 
 .PARAMETER GeneratedConfig   Path to a365.generated.config.json (default: repo root)
+.PARAMETER EnvFile           .env file to read and update (default: repo root .env)
 .PARAMETER AgentId           Agent identity app ID, if it can't be discovered automatically
+.PARAMETER AgentName         The a365 agent name (what you gave the skill / `a365 setup all --agent-name`). Used for the
+                             "<name>-WebClient" app, AGENT365_AGENT_NAME (reset.ps1 runs `a365 cleanup` with it) and
+                             config-free CLI calls. Default: the blueprint display name minus " Blueprint", then .env.
 .PARAMETER WhatIf            Show what would happen without changing Entra or .env
 .PARAMETER IdsOnly           No Graph calls and no admin sign-in. Copies the real tenant / blueprint / agent IDs
                              from a365.generated.config.json into .env so local Jaeger traces carry the real
                              gen_ai.agent.id and microsoft.tenant.id. Leaves AUTH_ENABLED and the Agent 365
                              exporter off - those still need the full run.
-.PARAMETER UseAzCli          Use the existing `az login` session instead of an interactive Connect-MgGraph
-                             prompt. Requires `az login --tenant <domain> --allow-no-subscriptions` as a
-                             Global/Application Administrator. The Azure CLI token already carries
-                             Application.ReadWrite.All and DelegatedPermissionGrant.ReadWrite.All, which is
-                             enough as long as the blueprint scope and secret already exist (they do after
-                             `a365 setup all`).
+.PARAMETER UseAzCli          Use the existing `az login` session (the one the Agent 365 skill signed in with)
+                             instead of an interactive Connect-MgGraph prompt. Requires
+                             `az login --tenant <domain> --allow-no-subscriptions` as a Global/Application
+                             Administrator. The Azure CLI token already carries Application.ReadWrite.All and
+                             DelegatedPermissionGrant.ReadWrite.All, which is enough as long as the blueprint scope
+                             and secret already exist (they do after the skill / `a365 setup all`).
 #>
 [CmdletBinding()]
 param(
     [string]$GeneratedConfig,
+    [string]$EnvFile,
     [string]$AgentId,
+    [ValidatePattern('^[A-Za-z][A-Za-z0-9-]*$')][string]$AgentName,
     [switch]$WhatIf,
     [switch]$IdsOnly,
     [switch]$UseAzCli
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
-$envFile = Join-Path $root ".env"
+if (-not $EnvFile) { $EnvFile = Join-Path $root ".env" }   # same variable as $envFile below (names are case-insensitive)
 if (-not $GeneratedConfig) { $GeneratedConfig = Join-Path $root "a365.generated.config.json" }
 
 $ScopeValue = "access_agent_as_user"   # name the a365 CLI uses
@@ -96,10 +108,12 @@ function First-Value($obj, [string[]]$names) {
 # ── 0. Inputs ────────────────────────────────────────────────────────────────
 Step "Reading $GeneratedConfig"
 if (-not (Test-Path $GeneratedConfig)) {
-    throw "Not found. Run 'a365 setup all --agent-name <name> --authmode obo' from the repo root first (docs\02-register.md)."
+    throw "Not found. Create the agent first from the repo root: .\scripts\Register-Agent.ps1 (Microsoft's Agent 365 skill) or 'a365 setup all --agent-name <name> --authmode obo' (docs\02-register.md)."
 }
 $gen = Get-Content $GeneratedConfig -Raw | ConvertFrom-Json
 $cur = Read-DotEnv
+# The skill runs the a365 CLI without a365.config.json; CLI calls then need --agent-name / --tenant-id (step 6b)
+$configFree = -not (Test-Path (Join-Path (Split-Path $GeneratedConfig -Parent) "a365.config.json"))
 
 $tenantId    = First-Value $gen @("tenantId")
 if (-not $tenantId) {
@@ -110,11 +124,12 @@ if (-not $tenantId) { try { $tenantId = (az account show --query tenantId -o tsv
 $blueprintId = First-Value $gen @("agentBlueprintId", "blueprintId")
 if (-not $AgentId) { $AgentId = First-Value $gen @("agentIdentityClientId", "agentIdentityAppId", "agenticAppId", "agentId") }
 $genSecret   = First-Value $gen @("agentBlueprintClientSecret")
-$secretIsProtected = $gen.agentBlueprintClientSecretProtected -eq $true   # DPAPI-encrypted by the CLI -> not usable here
+$secretIsProtected = $gen.agentBlueprintClientSecretProtected -eq $true   # Windows DPAPI, current user (see step 4)
 if (-not $tenantId)    { $tenantId = $cur["AGENT365_TENANT_ID"] }
 if (-not $tenantId -or -not $blueprintId) { throw "tenantId / agentBlueprintId not found in a365.generated.config.json, a365.config.json or 'az account show'." }
-if ($gen.completed -eq $false) { Write-Host "    Note: completed=false in a365.generated.config.json can remain after a successful blueprint-only (OBO) run; verify with 'a365 setup all --dry-run' (see docs\02-register.md)." -ForegroundColor DarkGray }
-$agentName = if ($cur["AGENT365_AGENT_NAME"]) { $cur["AGENT365_AGENT_NAME"] } else { "Laszlo-AgentRegistryDemo1" }
+if ($gen.completed -eq $false) { Write-Host "    Note: completed=false in a365.generated.config.json can remain after a successful blueprint-only (OBO) run; verify with 'a365 setup all --agent-name <name> --dry-run' (see docs\02-register.md)." -ForegroundColor DarkGray }
+# $demoName, not $agentName: PowerShell variable names are case-insensitive and would overwrite -AgentName
+$demoName = if ($AgentName) { $AgentName } elseif ($cur["AGENT365_AGENT_NAME"]) { $cur["AGENT365_AGENT_NAME"] } else { "DemoAgent2" }
 Info "Tenant:    $tenantId"
 Info "Blueprint: $blueprintId"
 
@@ -191,6 +206,14 @@ Info "Agent identity (gen_ai.agent.id): $AgentId"
 # ── 3. User scope on the blueprint ────────────────────────────────
 Step "Exposing a user scope on the blueprint (api://$blueprintId)"
 $bp = Graph GET "/v1.0/applications(appId='$blueprintId')?`$select=id,appId,displayName,identifierUris,api"
+# The skill (`a365 setup all --agent-name <n>`) names the blueprint "<n> Blueprint". Reuse <n> so the web client,
+# .env and `a365 cleanup` (reset.ps1 -Tenant) match what was created, even when .env still holds the example name.
+$bpBaseName = if ("$($bp.displayName)" -match '^(.+?) Blueprint$') { $matches[1] } else { $null }
+if (-not $AgentName -and $bpBaseName) { $demoName = $bpBaseName }
+Info "Agent name: $demoName"
+if ($AgentName -and $bpBaseName -and $AgentName -ne $bpBaseName) {
+    Write-Warning "-AgentName '$AgentName' differs from the blueprint's name '$bpBaseName'. reset.ps1 -Tenant and Test-Readiness.ps1 -Tenant pass AGENT365_AGENT_NAME to the a365 CLI; use the a365 agent name."
+}
 $scopes = @($bp.api.oauth2PermissionScopes | Where-Object { $_ })
 # Prefer our scope, then any enabled User scope the a365 CLI already created (e.g. access_agent_as_user)
 $scope = $scopes | Where-Object { $_.value -eq $ScopeValue } | Select-Object -First 1
@@ -202,10 +225,10 @@ if ($scope) {
 } else {
     $scopeId = [guid]::NewGuid().ToString()
     $newScopes = @($scopes | Where-Object { $_ }) + @(@{
-        adminConsentDescription = "Allow the application to access $agentName on behalf of the signed-in user."
-        adminConsentDisplayName = "Access $agentName"
-        userConsentDescription  = "Allow the application to access $agentName on your behalf."
-        userConsentDisplayName  = "Access $agentName"
+        adminConsentDescription = "Allow the application to access $demoName on behalf of the signed-in user."
+        adminConsentDisplayName = "Access $demoName"
+        userConsentDescription  = "Allow the application to access $demoName on your behalf."
+        userConsentDisplayName  = "Access $demoName"
         id = $scopeId; isEnabled = $true; type = "User"; value = $ScopeValue
     })
     $uris = @($bp.identifierUris) + @("api://$blueprintId") | Where-Object { $_ } | Select-Object -Unique
@@ -216,7 +239,22 @@ if ($scope) {
 # ── 4. Blueprint client secret (demo only) ───────────────────────────────────
 Step "Blueprint client secret"
 $bpSecret = $cur["AGENT365_BLUEPRINT_CLIENT_SECRET"]
-if (-not $bpSecret -and $genSecret -and -not $secretIsProtected) { $bpSecret = $genSecret; Info "Using secret from generated config" }
+if ($bpSecret -and $cur["AGENT365_BLUEPRINT_ID"] -and $cur["AGENT365_BLUEPRINT_ID"] -ne $blueprintId) {
+    $bpSecret = $null; Info ".env holds another blueprint's secret (re-created agent?) - not reusing it"
+}
+if (-not $bpSecret -and $genSecret) {
+    if (-not $secretIsProtected) { $bpSecret = $genSecret; Info "Using secret from generated config" }
+    else {
+        # The CLI encrypts the secret with Windows DPAPI for the user who ran it. The skill's config-free run does not
+        # copy it into .env, so decrypt it here rather than minting a second secret.
+        try {
+            Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+            $plain = [System.Text.Encoding]::UTF8.GetString([System.Security.Cryptography.ProtectedData]::Unprotect(
+                [Convert]::FromBase64String($genSecret), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser))
+            if ($plain) { $bpSecret = $plain; Info "Using the secret the a365 CLI stored (DPAPI) in the generated config" }
+        } catch { Info "Generated config secret not readable here (other Windows user or machine)" }
+    }
+}
 if (-not $bpSecret) {
     # `a365 setup all` writes the blueprint secret into .env under its own key - reuse it instead of minting another
     $cliSecret = $cur["CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTSECRET"]
@@ -233,9 +271,9 @@ if (-not $bpSecret) {
 } else { Info "Secret already configured - keeping it" }
 
 # ── 5. Web client app registration ───────────────────────────────────────────
-$webName = "$agentName-WebClient"
+$webName = "$demoName-WebClient"
 Step "Web client app registration '$webName'"
-$redirect = if ($cur["WEB_REDIRECT_URI"]) { $cur["WEB_REDIRECT_URI"] } else { "http://localhost:8000/auth/callback" }
+$redirect = if ($cur["WEB_REDIRECT_URI"]) { $cur["WEB_REDIRECT_URI"] } else { "http://localhost:$(if ($cur["APP_PORT"]) { $cur["APP_PORT"] } else { 8001 })/auth/callback" }
 $rra = @(
     @{ resourceAppId = $blueprintId; resourceAccess = @(@{ id = $scopeId; type = "Scope" }) },
     @{ resourceAppId = $GraphAppId;  resourceAccess = @($GraphScopes.Values | ForEach-Object { @{ id = $_; type = "Scope" } }) }
@@ -315,7 +353,7 @@ if (-not $WhatIf) {
         Write-Host "   $($_.Exception.Message)" -ForegroundColor Red
         Write-Host ""
         Write-Host "   Grant it manually: Entra admin center > Enterprise applications" -ForegroundColor Yellow
-        Write-Host "   > '$agentName Identity' > Permissions > Grant admin consent" -ForegroundColor Yellow
+        Write-Host "   > agent identity app ID $AgentId > Permissions > Grant admin consent" -ForegroundColor Yellow
         Write-Host "  ****************************************************************" -ForegroundColor Red
         Write-Host ""
     }
@@ -327,23 +365,25 @@ if (-not $WhatIf) {
 # Re-runs are safe: the CLI reports "already configured".
 Step "Blueprint inheritable permissions"
 $inheritOk = $true
+# Config-free (skill) runs: tell the CLI which agent to load; it reads the IDs from a365.generated.config.json in the cwd
+$cliScope = if ($configFree) { @("--agent-name", $demoName, "--tenant-id", $tenantId) } else { @() }
 if (-not (Get-Command a365 -ErrorAction SilentlyContinue)) {
-    Write-Warning "a365 CLI not found - run 'a365 setup permissions custom --resource-app-id <id> --scopes <s1,s2>' for each resource below"
+    Write-Warning "a365 CLI not found - run 'a365 setup permissions custom --resource-app-id <id> --scopes <s1,s2> $($cliScope -join ' ')' for each resource below"
     $InheritablePermissions.GetEnumerator() | ForEach-Object { Info "$($_.Key) : $($_.Value -join ',')" }
     $inheritOk = $false
 } else {
     foreach ($kv in $InheritablePermissions.GetEnumerator()) {
         $scopeCsv = $kv.Value -join ","
-        $cliArgs = @("setup", "permissions", "custom", "--resource-app-id", $kv.Key, "--scopes", $scopeCsv)
+        $cliArgs = @("setup", "permissions", "custom", "--resource-app-id", $kv.Key, "--scopes", $scopeCsv) + $cliScope
         if ($WhatIf) { $cliArgs += "--dry-run" }
-        Push-Location (Split-Path $GeneratedConfig -Parent)   # the CLI resolves a365.config.json from the cwd
+        Push-Location (Split-Path $GeneratedConfig -Parent)   # the CLI resolves a365(.generated).config.json from the cwd
         try { $out = & a365 @cliArgs 2>&1; $code = $LASTEXITCODE } finally { Pop-Location }
         if ($code -eq 0 -and ($WhatIf -or ($out -match 'Verified: .* inheritable permissions correctly configured'))) {
             Info "$(if ($WhatIf) { '[WhatIf] ' })$($kv.Key) : $($kv.Value -join ' ') (inheritable, admin consented)"
         } else {
             $inheritOk = $false
             $out | Where-Object { "$_" -match 'ERROR|Error|fail' } | ForEach-Object { Info "$_".Trim() }
-            Write-Host "    FAILED (exit $code): a365 setup permissions custom --resource-app-id $($kv.Key) --scopes `"$scopeCsv`" -v" -ForegroundColor Red
+            Write-Host "    FAILED (exit $code): a365 setup permissions custom --resource-app-id $($kv.Key) --scopes `"$scopeCsv`" $($cliScope -join ' ') -v" -ForegroundColor Red
         }
     }
 }
@@ -362,6 +402,7 @@ $values = @{
     AGENT365_BLUEPRINT_ID              = $blueprintId
     AGENT365_BLUEPRINT_CLIENT_SECRET   = $bpSecret
     AGENT365_AGENT_ID                  = $AgentId
+    AGENT365_AGENT_NAME                = $demoName
     AGENT365_BLUEPRINT_SCOPE           = "api://$blueprintId/$ScopeValue"
     WEB_CLIENT_ID                      = $web.appId
     WEB_CLIENT_SECRET                  = $webSecret
@@ -382,5 +423,5 @@ if (-not $WhatIf -and -not $inheritOk) {
     exit 1
 }
 
-Write-Host "`nNext: .\scripts\run.ps1  then sign in at http://localhost:8000" -ForegroundColor Green
+Write-Host "`nNext: .\scripts\run.ps1  then sign in at $($redirect -replace '/auth/callback$', '')" -ForegroundColor Green
 Write-Host "Then: .\scripts\Test-Readiness.ps1  to check local configuration (not proof of delivery)." -ForegroundColor Green

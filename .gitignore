@@ -5,6 +5,9 @@ __pycache__/
 a365.generated.config.json
 a365.config.json
 .a365-workspace-detection.local.json
+# Microsoft Agent 365 skills installed at project scope (scripts\Install-Agent365Skills.ps1 -Scope project)
+.agents/
+.claude/
 tools/
 *.log
 appsettings*.json
@@ -14,6 +17,7 @@ appsettings*.json
 !.env.*.example
 
 docs/deck/build/
+docs/sprint4/build/
 
 # Local credentials, identity output, caches and private demo evidence
 *.pem

@@ -3,28 +3,33 @@
   Add another agent identity (instance) to the existing Agent 365 blueprint and prepare it to run on its own port.
 
 .DESCRIPTION
-  The a365 CLI creates one agent identity per blueprint. This script adds more, idempotently:
+  Microsoft's Agent 365 skill (`a365 setup all`) creates one agent identity per blueprint. This script adds more, idempotently:
     1. Agent identity    - POST /beta/serviceprincipals/Microsoft.Graph.AgentIdentity with the BLUEPRINT's own
                            client-credentials token (that is how Entra authorizes identity creation), sponsor = you.
     2. Redirect URI      - adds http://localhost:<Port>/auth/callback to the shared web client app (az session).
-    3. Registry record   - Graph /beta/copilot/agentRegistrations via scripts\agent_registry.py (browser sign-in).
+    3. Registry record   - Graph /beta/copilot/agentRegistrations via scripts\agent_registry.py, signed in as you through
+                           an Agent 365 CLI client app: a365.config.json clientAppId (manual setup), else the tenant's
+                           "Agent 365 CLI" app (system browser), else Microsoft's managed one (Windows broker or device code).
     4. Overlay env file  - .env.<suffix> with the per-instance values; everything else comes from .env.
   Observability (OtelWrite) and the Purview Graph scopes are inherited from the blueprint (inheritable permissions,
   see Configure-Entra.ps1), so the new identity needs no consent of its own. The script reports what it inherited
   and runs Sync-AgentPermissions.ps1 so the same grants are listed on the identity in the Entra admin center.
 
-  Prerequisites: .env populated by Configure-Entra.ps1 (blueprint secret, WEB_CLIENT_ID), 'az login' as an admin.
+  Prerequisites: .env populated by Register-Agent.ps1 / Configure-Entra.ps1 (blueprint secret, WEB_CLIENT_ID),
+  'az login' as an admin.
 
 .EXAMPLE
-  .\scripts\New-AgentInstance.ps1 -Name "{{AGENT_NAME}}-2 Agent" -Port 8001
-  .\scripts\run.ps1 -EnvFile .env.agent2
+  .\scripts\New-AgentInstance.ps1 -Name "{{AGENT_NAME}}-3 Agent" -Port 8002
+  .\scripts\run.ps1 -EnvFile .env.agent3
 #>
 param(
     [Parameter(Mandatory)][string]$Name,
-    [int]$Port = 8001,
-    [string]$Description = "Weather and geocoding agent (instance 2, same blueprint)",
+    [int]$Port = 8002,
+    [string]$Description = "Weather and geocoding agent (DLP policy applied, same blueprint)",
     [string]$EnvFile,                 # default: .env.agent<Port-7999>
     [string]$SponsorUpn,              # default: the signed-in az user
+    [string]$ClientAppId,             # registry sign-in app; default: see step 3 above
+    [ValidateSet("auto", "browser", "broker", "device")][string]$RegistryAuth = "auto",   # auto: browser for a tenant app, broker/device for Microsoft's
     [switch]$SkipRegistry,
     [switch]$WhatIf
 )
@@ -107,14 +112,23 @@ if (Test-Path $EnvFile) {
     if ($prev) { $regId = $prev.Matches[0].Groups[1].Value.Trim() }
 }
 if (-not $SkipRegistry -and $agentId -and -not $WhatIf) {
-    Step "Agent 365 registry record (browser sign-in, AgentRegistration.ReadWrite.All)"
-    $cliApp = (Get-Content (Join-Path $root "a365.config.json") -Raw | ConvertFrom-Json).clientAppId
+    Step "Agent 365 registry record (signs you in; delegated AgentRegistration.ReadWrite.All)"
+    # The tenant's own app first (proven with browser sign-in), then Microsoft's managed app the skill's CLI may have used
+    $cliApp = $ClientAppId
+    $cfgFile = Join-Path $root "a365.config.json"
+    if (-not $cliApp -and (Test-Path $cfgFile)) { $cliApp = (Get-Content $cfgFile -Raw | ConvertFrom-Json).clientAppId }
+    if (-not $cliApp) { $cliApp = ((G GET "/v1.0/applications?`$filter=displayName eq 'Agent 365 CLI'&`$select=appId").value | Select-Object -First 1).appId }
+    if (-not $cliApp) { $cliApp = "f54280f4-395e-4ea8-9e48-bf2d4952aa14"; Info "no tenant 'Agent 365 CLI' app - using Microsoft's managed Agent 365 CLI app" }
+    Info "client app $cliApp, sign-in mode $RegistryAuth"
     $py = Join-Path $root ".venv\Scripts\python.exe"
-    $out = & $py (Join-Path $PSScriptRoot "agent_registry.py") --tenant-id $tenantId --client-id $cliApp --agent-id $agentId `
-        --blueprint-id $blueprintId --owner-oid $sponsor.id --display-name $Name --description $Description --login-hint $upn `
-        --registration-id "$regId"
+    $out = & $py (Join-Path $PSScriptRoot "agent_registry.py") --tenant-id $tenantId --client-id $cliApp --auth $RegistryAuth `
+        --agent-id $agentId --blueprint-id $blueprintId --owner-oid $sponsor.id --display-name $Name --description $Description `
+        --login-hint $upn --registration-id "$regId"
     $reg = $out | Select-Object -Last 1 | ConvertFrom-Json
-    if ($reg.error) { Write-Host "    registry failed: $($reg.error) $($reg.description)$($reg.body)" -ForegroundColor Yellow }
+    if ($reg.error) {
+        Write-Host "    registry failed: $($reg.error) $($reg.description)$($reg.body)" -ForegroundColor Yellow
+        Write-Host "    Retry with -ClientAppId <app with delegated AgentRegistration.ReadWrite.All> or -RegistryAuth device/browser; -SkipRegistry skips it." -ForegroundColor Yellow
+    }
     else { $regId = $reg.id; Info "$($reg.status): $regId" }
 }
 
@@ -138,4 +152,4 @@ if ($WhatIf) { $lines | ForEach-Object { Info "[WhatIf] $_" } } else { Set-Conte
 
 Write-Host ""
 Write-Host "Done. Start it:  .\scripts\run.ps1 -EnvFile $(Split-Path $EnvFile -Leaf)   ->  http://localhost:$Port" -ForegroundColor Green
-Write-Host "Purview DLP: add the new app to the policy (picks up all .env.agent* files):  .\scripts\New-PurviewDlpDemo.ps1" -ForegroundColor DarkGray
+Write-Host "Purview DLP: apply the demo policy to this instance only:  .\scripts\New-PurviewDlpDemo.ps1 -EnvFile $(Split-Path $EnvFile -Leaf)" -ForegroundColor DarkGray

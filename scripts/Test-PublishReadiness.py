@@ -55,7 +55,7 @@ def main():
         candidates = [p for p in git(git_dir, "ls-files", "--others", "--exclude-standard", "-z")
                       .decode().split("\0") if p]
         must_ignore = [
-            ".env", ".env.agent2", ".env.harness-backup", "a365.config.json",
+            ".env", ".env.agent1", ".env.agent2", ".env.agent3", ".env.harness-backup", "a365.config.json",
             "a365.generated.config.json", "appsettings.json", "agent2.log",
             ".venv/probe", "tools/probe", "docs/deck/build/probe",
             "docs/planning/probe", "docs/~$deck.pptx", "credentials.pfx",

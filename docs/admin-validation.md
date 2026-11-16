@@ -1,7 +1,6 @@
 # Admin lab: reproduce the demo in your own tenant
 
 Use a **dedicated test tenant**, not production. Run PowerShell 7 from the cloned project root.
-Names beginning `Laszlo-` are sample display names, not a dependency on the original tenant.
 Replace all `<...>` placeholders with values from your own tenant. No existing tenant credentials
 or registration output are distributed with this project.
 
@@ -10,14 +9,16 @@ or registration output are distributed with this project.
 Local weather/geocode tools, Entra OBO sign-in, registry integration, Agent 365 telemetry,
 Purview prompt/response checks, DLP setup, additional registered instances and Diagnostics are implemented.
 **Conditional Access is a manual design, not an automated or verified deployment.**
-The three-agent slide describes an intended comparison: the local-only third instance has not
-been provisioned, and the current DLP script targets all configured registered instances.
+The demo compares three instances of the same code: **DemoAgent1** (:8000, `.env.agent1`, no integration),
+**DemoAgent2** (:8001, `.env`, Entra + observability) and **DemoAgent3** (:8002, `.env.agent3`, Entra +
+observability + the DLP policy applied).
 
 ## Prerequisites and impact
 
 Use Windows with Python 3.12, PowerShell 7, Git and winget; allow disk space for the local model.
 Setup downloads Python dependencies, Ollama/model and Jaeger. Tools need internet even when the model is local.
-Tenant setup requires Azure CLI, .NET/Agent 365 CLI and Microsoft.Graph.Authentication:
+Tenant setup requires Azure CLI, .NET/Agent 365 CLI and Microsoft.Graph.Authentication, plus GitHub CLI and
+GitHub Copilot CLI for Microsoft's Agent 365 skills (the guided registration path):
 see [02-register.md](02-register.md) for commands and current tenant prerequisites.
 
 Arrange the relevant Entra admin/consent permissions, an assigned Agent 365/E7 license for telemetry,
@@ -29,6 +30,7 @@ Install-Module ExchangeOnlineManagement -Scope CurrentUser
 ```
 
 Registration creates identities, credentials, a browser client and tenant-wide consent.
+Microsoft's Agent 365 skill runs commands through a coding assistant with your sign-in: read each command before you approve it.
 The DLP script enables an enforcement policy. Content-viewer setup grants access to sensitive content.
 CA can lock users out: exclude emergency accounts, use a dedicated test group, and begin report-only.
 Review each change and its preview before applying it. Do not expose this localhost demo on the internet.
@@ -39,13 +41,13 @@ Microsoft documentation before incurring charges or changing policies.
 
 | Stage | Action | Evidence required before continuing |
 |---|---|---|
-| 1. Local baseline | Follow [01-run-agent.md](01-run-agent.md): `.\scripts\setup.ps1`, then `.\scripts\run.ps1` | San Francisco weather and Redmond geocode return results; Jaeger shows a root `invoke_agent` with inference/tool children |
-| 2. Identity and registry | Follow [02-register.md](02-register.md): tenant login, requirements, dry run and registration, then `Configure-Entra.ps1 -UseAzCli -WhatIf` and the real run | Blueprint, agent identity and registry entry exist; browser sign-in works |
+| 1. Local baseline | Follow [01-run-agent.md](01-run-agent.md): `.\scripts\setup.ps1`, then `.\scripts\run.ps1 -EnvFile .env.agent1` (DemoAgent1, :8000) | San Francisco weather and Redmond geocode return results; Jaeger shows a root `invoke_agent` with inference/tool children |
+| 2. Identity and registry | Follow [02-register.md](02-register.md): `az login`, then `.\scripts\Register-Agent.ps1 -AgentName DemoAgent2 -SkipConfigure` (Microsoft's Agent 365 skill; confirm its `a365 setup all` dry run), then `Configure-Entra.ps1 -UseAzCli -WhatIf` and the real run. Manual CLI alternative: step 2b | Blueprint, DemoAgent2 identity and registry entry exist; browser sign-in works on :8001 |
 | 3. Permissions | `.\scripts\Test-Readiness.ps1 -Tenant`; review `Sync-AgentPermissions.ps1` from the registration guide | Purview scopes and OtelWrite are consented/inheritable; explicit grant mirror matches the blueprint if using the Entra Permissions blade |
 | 4. Telemetry | Follow [03-observability.md](03-observability.md); enable `A365_VERBOSE=true`, restart and sign in again | Export response/routing and matching records in Defender/Purview/M365; Jaeger alone is not cloud-delivery proof |
-| 5. Purview DLP | Follow section A of [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md): billing/DSPM, custom Dallas SIT, policy preview, then apply | Signed-in `/api/purview/scopes` shows inline evaluation; SF succeeds; Dallas is blocked before the model/tools run |
-| 6. Content access | Follow the content-viewer section in [03-observability.md](03-observability.md) | Authorized viewer can read prompt/response in AI Activity explorer; a Global Admin role alone is not proof of content access |
-| 7. Second identity | Follow “More agent instances” in [02-register.md](02-register.md); start the new overlay on :8001 | Distinct agent ID/registry record, sign-in and both SDK tokens; telemetry identifies the correct instance |
+| 5. DemoAgent3 | Follow step 6 in [02-register.md](02-register.md): `New-AgentInstance.ps1 -Name "DemoAgent3 Agent" -Port 8002`, then `run.ps1 -EnvFile .env.agent3` | Distinct agent ID/registry record, sign-in on :8002 and both SDK tokens; telemetry identifies the correct instance |
+| 6. Purview DLP | Follow section A of [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md): billing/DSPM, custom Dallas SIT, policy preview, then apply to DemoAgent3 | On :8002, `/api/purview/scopes` shows inline evaluation; San Francisco query succeeds; Dallas weather query is blocked before the model/tools run. On :8001 the Dallas weather query is answered |
+| 7. Content access | Follow the content-viewer section in [03-observability.md](03-observability.md) | Authorized viewer can read prompt/response in AI Activity explorer; a Global Admin role alone is not proof of content access |
 | 8. Optional CA | Manually follow section B of [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md) | Report-only/What If checked, then real allow/block sign-in logs after explicitly enabling the test policy |
 
 Allow service propagation time; pre-stage activity an hour before presenting. Restarting the app clears
@@ -62,22 +64,20 @@ any signed-in demo user can see that information. Keep the service local, use sy
 Prompts, responses and tool arguments can be recorded locally and/or sent to Microsoft services.
 Do not use customer confidential information or publish screenshots, traces or HTTP archives without review.
 
-## Three-agent comparison: preparation is still required
+## Three-agent comparison
 
-The intended talk track is **Agent3 (local) → Agent2 (observable) → Agent1 (governed)**.
-Agent1/2 retain Entra, observability and the Purview SDK; only Agent1 should be targeted by the Dallas-block rule.
-Agent3 needs a separate local-only overlay/port with auth, cloud export and Purview disabled.
-Do not run `New-PurviewDlpDemo.ps1` unchanged for the contrasting-policy story:
-it includes every `.env.agent*` instance, even when `-AppId` is supplied.
-First change/review policy targeting or manage it explicitly in Security & Compliance PowerShell.
-Verify all three with the same prompts and check no other blocking policy covers Agent2.
+The talk track is **DemoAgent1 (no integration) → DemoAgent2 (Entra + observability) → DemoAgent3 (Entra +
+observability + manageability)**. DemoAgent1 uses `.env.agent1` on port 8000 with auth, cloud export, Purview and
+tenant diagnostics disabled (see [01-run-agent.md](01-run-agent.md)). DemoAgent2 and DemoAgent3 share the blueprint
+and keep the Purview SDK enabled; `New-PurviewDlpDemo.ps1` applies the DLP policy to DemoAgent3 (`.env.agent3`) only.
+Start DemoAgent1 with `.\scripts\run.ps1 -EnvFile .env.agent1`, then the others with `-NoJaeger` in separate terminals.
+Verify all three with the Dallas weather query and the San Francisco query, and check no other blocking policy covers DemoAgent2.
 See [presenter-script.md](presenter-script.md) and diagram 11 for the matrix and expected results.
 
 ## Reset and cleanup limits
 
 Follow [04-reset.md](04-reset.md), but do not assume cleanup is comprehensive:
-the current reset script stops ports 8000/16686, not additional instances on 8001/8002.
-Stop additional listeners by their verified PID. Tenant reset uses CLI cleanup and removes the browser client;
+the reset script stops ports 8000/8001/8002/16686; stop listeners on any other port by their verified PID. Tenant reset uses CLI cleanup and removes the browser client;
 inspect remaining additional identities/registry entries manually.
 Remove test DLP policies/rules, sensitive info types, content-viewer role memberships and CA policies
 separately, and review any billing resources created for the lab.
@@ -106,5 +106,10 @@ The saved PPTX is ready to view; rebuilding is not needed to run the lab.
 For a rebuild, install the separate authoring tools (not part of runtime setup):
 Node.js with `npm install -g pptxgenjs`, and
 `.\.venv\Scripts\python.exe -m pip install playwright`. Microsoft Edge must be installed.
-Run `.\docs\deck\Build-Deck.ps1`; add `-Render` only if desktop PowerPoint is installed.
+Run `.\docs\deck\Build-Deck.ps1`. The existing appendix is preserved automatically; desktop PowerPoint is
+required when preserving or adding archived slides, and for `-Render` (PNG previews).
+When replacing slides, add `-ArchiveSlides 1,6` with their **current, one-based slide numbers** to retain
+their original versions and notes in the appendix. Do not select slides already in the appendix.
+The build stages a new file before replacing the clean deck and never edits the operator-specific original.
+The appendix is historical reference, not the current setup procedure.
 The HTML diagrams load Mermaid from a public CDN, so the preview/export needs internet access.

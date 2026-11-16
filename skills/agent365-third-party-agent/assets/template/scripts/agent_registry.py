@@ -1,8 +1,13 @@
 """Get-or-create the Agent 365 registry record (Graph /beta/copilot/agentRegistrations) for an agent identity.
 
-The a365 CLI only registers the first identity of a blueprint. Extra instances are registered here, signed in as the
-presenter through the a365 CLI client app (public client, http://localhost loopback, so no WAM window-handle issue).
-Needs AgentRegistration.ReadWrite.All (delegated). Prints the registration as JSON.
+Microsoft's Agent 365 skill (`a365 setup all`) registers only the first identity of a blueprint. Extra instances are
+registered here, signed in as the presenter through an Agent 365 CLI client app with the delegated
+AgentRegistration.ReadWrite.All permission:
+  - the tenant's own "Agent 365 CLI" app (a365.config.json clientAppId, else looked up by that display name): system
+    browser on an http://localhost loopback, so no WAM window-handle issue (--auth browser), or
+  - Microsoft's managed Agent 365 CLI app (MS_CLI_APP, what the CLI uses when the tenant has none): Windows broker
+    (WAM, needs msal[broker]) or device code (--auth broker / device).
+The last stdout line is the registration (or the error) as JSON; sign-in prompts go to stderr.
 """
 import argparse
 import json
@@ -14,12 +19,28 @@ import httpx
 import msal
 
 GRAPH = "https://graph.microsoft.com/beta/copilot/agentRegistrations"
+MS_CLI_APP = "f54280f4-395e-4ea8-9e48-bf2d4952aa14"  # Microsoft-managed "Agent 365 CLI" (multi-tenant)
+
+
+def _broker_available() -> bool:
+    """Windows broker (WAM) sign-in needs Windows and pymsalruntime (pip install "msal[broker]")."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import pymsalruntime  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tenant-id", required=True)
-    ap.add_argument("--client-id", required=True, help="a365 CLI client app (a365.config.json clientAppId)")
+    ap.add_argument("--client-id", default=MS_CLI_APP,
+                    help="Agent 365 CLI client app: a365.config.json clientAppId or the tenant's 'Agent 365 CLI' app; "
+                         "default: Microsoft's managed app")
+    ap.add_argument("--auth", choices=["auto", "browser", "broker", "device"], default="auto",
+                    help="auto: browser for a tenant app; Windows broker (else device code) for Microsoft's managed app")
     ap.add_argument("--agent-id", required=True)
     ap.add_argument("--blueprint-id", required=True)
     ap.add_argument("--owner-oid", required=True)
@@ -32,16 +53,34 @@ def main() -> int:
                     help="MSAL token cache file (user profile, never the repo) so reruns don't prompt")
     a = ap.parse_args()
 
+    mode = a.auth
+    if mode == "auto":
+        mode = ("broker" if _broker_available() else "device") if a.client_id.lower() == MS_CLI_APP else "browser"
+    if mode == "broker" and not _broker_available():
+        print(json.dumps({"error": "broker_unavailable",
+                          "description": 'Windows broker sign-in needs Windows and pip install "msal[broker]"; '
+                                         "use --auth device"}))
+        return 1
+
     cache = msal.SerializableTokenCache()
     if os.path.exists(a.cache):
         cache.deserialize(open(a.cache, encoding="utf-8").read())
     app = msal.PublicClientApplication(a.client_id, authority=f"https://login.microsoftonline.com/{a.tenant_id}",
-                                       token_cache=cache)
+                                       token_cache=cache, enable_broker_on_windows=(mode == "broker"))
     scopes = ["https://graph.microsoft.com/AgentRegistration.ReadWrite.All"]
     accts = app.get_accounts(username=a.login_hint) or app.get_accounts()
     tok = app.acquire_token_silent(scopes, account=accts[0]) if accts else None
     if not tok or "access_token" not in tok:
-        tok = app.acquire_token_interactive(scopes, login_hint=a.login_hint, timeout=300)
+        if mode == "device":
+            flow = app.initiate_device_flow(scopes=scopes)
+            if "user_code" not in flow:
+                print(json.dumps({"error": flow.get("error"), "description": flow.get("error_description")}))
+                return 1
+            print(flow["message"], file=sys.stderr, flush=True)  # stdout stays JSON-only
+            tok = app.acquire_token_by_device_flow(flow)
+        else:
+            extra = {"parent_window_handle": app.CONSOLE_WINDOW_HANDLE} if mode == "broker" else {}
+            tok = app.acquire_token_interactive(scopes, login_hint=a.login_hint, timeout=300, **extra)
     if cache.has_state_changed:
         os.makedirs(os.path.dirname(a.cache), exist_ok=True)
         with open(a.cache, "w", encoding="utf-8") as f:
