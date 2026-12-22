@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   One-time setup for the Agent 365 3rd-party agent demo (laptop or VM).
-  Installs Python 3.12, Ollama + model, Jaeger, creates .venv and .env, and installs Microsoft's
-  Agent 365 skills (used by scripts\Register-Agent.ps1 to create and register the agent).
+  Installs Python 3.12, Ollama + model, Jaeger, creates .venv, .env and the .env.agent1 / .env.agent2 overlays, and
+  installs Microsoft's Agent 365 skills (used by scripts\Register-Agent.ps1 to create and register the agent).
 #>
 param(
     [string]$Model = "qwen2.5:7b",
@@ -62,6 +62,10 @@ if ((Test-Path .env.agent1.example) -and -not (Test-Path .env.agent1)) {
     Copy-Item .env.agent1.example .env.agent1
     Write-Host "Created .env.agent1 (DemoAgent1, local-only on :8000)" -ForegroundColor Yellow
 }
+if ((Test-Path .env.agent2.example) -and -not (Test-Path .env.agent2)) {
+    Copy-Item .env.agent2.example .env.agent2
+    Write-Host "Created .env.agent2 (DemoAgent2 on :8001; registration writes its identity to .env)" -ForegroundColor Yellow
+}
 
 if (-not $SkipAgent365Skills) {
     # Registration only; the local agent runs without them, so a missing gh is a warning, not a failure.
@@ -69,5 +73,5 @@ if (-not $SkipAgent365Skills) {
     catch { Write-Warning "Agent 365 skills not installed: $($_.Exception.Message) Install later: .\scripts\Install-Agent365Skills.ps1" }
 }
 
-Write-Host "`nSetup complete. Next: .\scripts\run.ps1  (local demo)" -ForegroundColor Green
+Write-Host "`nSetup complete. Next: .\scripts\run.ps1 -EnvFile .env.agent1  (DemoAgent1, local demo on :8000)" -ForegroundColor Green
 Write-Host "Register with Agent 365: .\scripts\Register-Agent.ps1  (Microsoft's a365-setup skill, docs\02-register.md)" -ForegroundColor Green

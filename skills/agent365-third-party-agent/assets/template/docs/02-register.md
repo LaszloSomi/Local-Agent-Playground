@@ -432,10 +432,15 @@ local configuration prerequisites present. Confirm delivery separately using the
 ## 5. Sign in and chat as a user
 
 ```powershell
-.\scripts\run.ps1
+.\scripts\run.ps1 -EnvFile .env.agent2
 ```
 
-{{AGENT_NAME}} runs from `.env` on port 8001. Open <http://localhost:8001> → **Sign in** → sign in as a demo user (e.g. Alice) → ask for the San Francisco weather.
+{{AGENT_NAME}} runs from the `.env.agent2` overlay on port 8001, with its identity and the shared settings from `.env`.
+(`setup.ps1` creates `.env.agent2`, and `Register-Agent.ps1` adds it if it's missing; by hand:
+`Copy-Item .env.agent2.example .env.agent2`.) The overlay must not set `AGENT365_AGENT_ID`: overlay values win, so an
+ID there hides {{AGENT_NAME}}'s. A `.env.agent2` from an earlier layout of this repo may hold a second instance's
+identity; `Register-Agent.ps1` warns about it. Rename that file and copy the example again.
+Open <http://localhost:8001> → **Sign in** → sign in as a demo user (e.g. Alice) → ask for the San Francisco weather.
 The header shows the user's name and an **Agent 365 export: ON** badge. Under the answer, *telemetry: token-ok* means the OBO chain worked and the exporter has a token.
 
 What happens behind the scenes, per user:

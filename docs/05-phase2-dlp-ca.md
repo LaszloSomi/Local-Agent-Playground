@@ -62,7 +62,7 @@ Nothing about Dallas is in the agent code; it's a Purview policy targeted at one
 
    This creates a policy with location `Applications` / `Entra` = DemoAgent3's agent identity app ID (read from
    `.env.agent3`), `-EnforcementPlanes Application`, and a rule with `-RestrictAccess UploadText=Block, DownloadText=Block`
-   when the SIT matches. DemoAgent2 (`.env`) is deliberately **not** a location, so the comparison shows the effect of
+   when the SIT matches. DemoAgent2 (`.env.agent2`, its identity in `.env`) is deliberately **not** a location, so the comparison shows the effect of
    policy targeting, not of a disabled SDK. Use `-EnvFile <overlay>` or `-AppId <id>` to target another instance, or
    `-AllInstances` to target every registered instance. Re-running the script replaces the policy's locations.
 4. Wait for sync (up to ~1 hour). Sign in to DemoAgent3, open `http://localhost:8002/api/purview/scopes`, and check that

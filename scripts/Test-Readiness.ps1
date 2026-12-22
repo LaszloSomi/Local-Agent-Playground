@@ -101,6 +101,6 @@ if ($exporting) {
     Write-Host ""
     Write-Host "          Fix:  .\scripts\Register-Agent.ps1   (Microsoft's Agent 365 skill, then Configure-Entra.ps1)" -ForegroundColor Yellow
     Write-Host "          Agent already registered? .\scripts\Configure-Entra.ps1 -UseAzCli   (Global/Application Admin)" -ForegroundColor Yellow
-    Write-Host "          Then: .\scripts\run.ps1  and sign in at http://localhost:$appPort"
+    Write-Host "          Then: .\scripts\run.ps1 -EnvFile .env.agent2  and sign in at http://localhost:$appPort"
 }
 Write-Host ""

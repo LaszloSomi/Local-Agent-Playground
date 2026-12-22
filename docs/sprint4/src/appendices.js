@@ -225,7 +225,7 @@ function appB() {
     P("It stops the agents on ports 8000, 8001 and 8002 and Jaeger on port 16686, which clears the local traces and chat sessions. Then start each agent in its own PowerShell window:", { keepNext: true }),
     code([
       ".\\scripts\\run.ps1 -EnvFile .env.agent1            # DemoAgent1, :8000 (starts Jaeger)",
-      ".\\scripts\\run.ps1                                 # DemoAgent2, :8001",
+      ".\\scripts\\run.ps1 -EnvFile .env.agent2 -NoJaeger  # DemoAgent2, :8001",
       ".\\scripts\\run.ps1 -EnvFile .env.agent3 -NoJaeger  # DemoAgent3, :8002",
     ]),
     P("Sign out of each agent and close the InPrivate window, so the next run starts with a fresh sign-in."),
@@ -241,7 +241,7 @@ function appB() {
     P("The script runs `a365 cleanup` for `AGENT365_AGENT_NAME`, which asks you to confirm. It then deletes `DemoAgent2-WebClient`, blanks the IDs and secrets in `.env`, and sets `AUTH_ENABLED=false` and `ENABLE_A365_OBSERVABILITY_EXPORTER=false`. It has no `-WhatIf`; step 1 is the preview.", { indent: { left: 350 } }),
     ...rm([
       "Check that both registry records are gone, in the Microsoft 365 admin center or through Microsoft Graph as in Checkpoint 1. Don't assume that DemoAgent3's record went with the blueprint.",
-      "Delete `.env.agent3`. `.env.agent1` can stay, because DemoAgent1 has no tenant values.",
+      "Delete `.env.agent3`. `.env.agent1` and `.env.agent2` can stay, because they hold no tenant values.",
       "Preview, then remove, the DLP rule, the policy and the sensitive information type, in that order. `-WhatIf` doesn't work in Security & Compliance PowerShell, so each `Remove-` command asks you to confirm instead:",
     ]),
     code([
@@ -272,11 +272,11 @@ function appC() {
     ...table(
       ["Script", "What it does", "Key parameters"],
       [
-        ["`setup.ps1`", "One-time workstation setup: Python 3.12, Ollama and the model, Jaeger, the `.venv` and `.env`, and Microsoft's Agent 365 skills.", "`-Model` (default `qwen2.5:7b`), `-JaegerVersion` (default `2.21.0`), `-SkipOllama`, `-SkipAgent365Skills`"],
+        ["`setup.ps1`", "One-time workstation setup: Python 3.12, Ollama and the model, Jaeger, the `.venv`, `.env` and the `.env.agent1` and `.env.agent2` overlays, and Microsoft's Agent 365 skills.", "`-Model` (default `qwen2.5:7b`), `-JaegerVersion` (default `2.21.0`), `-SkipOllama`, `-SkipAgent365Skills`"],
         ["`Install-Agent365Skills.ps1`", "Installs or updates Microsoft's Agent 365 skills for a coding assistant. Does nothing when they're already installed.", "`-Agent` (`github-copilot` or `claude-code`), `-Scope` (`user` or `project`), `-Update`, `-WhatIf`"],
-        ["`run.ps1`", "Starts one agent. Also starts Jaeger unless it's already running, and Ollama when the local model is used.", "`-EnvFile` (the instance overlay, such as `.env.agent3`), `-NoJaeger`"],
+        ["`run.ps1`", "Starts one agent. Also starts Jaeger unless it's already running, and Ollama when the local model is used.", "`-EnvFile` (the agent's overlay: `.env.agent1`, `.env.agent2` or `.env.agent3`), `-NoJaeger`"],
         ["`Test-Readiness.ps1`", "Read-only check of the local telemetry prerequisites. With `-Tenant`, it also reads the blueprint's inheritable permissions and the agent identity's OtelWrite grant through the Agent 365 CLI's cached sign-in.", "`-Tenant`"],
-        ["`Register-Agent.ps1`", "Checks the skills, prints the answers to give them, opens GitHub Copilot CLI with `set up this project for Agent 365`, then runs `Configure-Entra.ps1 -UseAzCli`.", "`-AgentName` (3–20 letters, digits or hyphens), `-Prompt`, `-PrintOnly`, `-SkipLaunch`, `-SkipConfigure`"],
+        ["`Register-Agent.ps1`", "Checks the skills, prints the answers to give them, opens GitHub Copilot CLI with `set up this project for Agent 365`, then runs `Configure-Entra.ps1 -UseAzCli` and creates `.env.agent2` if it's missing.", "`-AgentName` (3–20 letters, digits or hyphens), `-Prompt`, `-PrintOnly`, `-SkipLaunch`, `-SkipConfigure`"],
         ["`Configure-Entra.ps1`", "Wiring after registration: the blueprint's user scope and secret, the `<agent>-WebClient` app, tenant-wide consent, five inheritable permissions and the `.env` values. Idempotent. Resets the web client's redirect URIs to DemoAgent2's.", "`-UseAzCli`, `-WhatIf`, `-IdsOnly`, `-AgentName`, `-AgentId`, `-EnvFile`, `-GeneratedConfig`"],
         ["`Sync-AgentPermissions.ps1`", "Adds explicit tenant-wide grants that mirror the blueprint's inheritable permissions to each agent identity in `.env` and the `.env.agent*` files, so the Entra admin center lists them. Idempotent.", "`-BlueprintId`, `-AgentIds`, `-WhatIf`"],
         ["`New-AgentInstance.ps1`", "Adds an agent identity under the blueprint, with its redirect URI and registry record, and writes its overlay file, such as `.env.agent3`.", "`-Name` (required), `-Port` (default 8002), `-Description`, `-SponsorUpn`, `-RegistryAuth` (`auto`, `browser`, `broker` or `device`), `-ClientAppId`, `-SkipRegistry`, `-EnvFile`, `-WhatIf`"],

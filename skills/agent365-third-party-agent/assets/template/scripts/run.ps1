@@ -3,8 +3,10 @@
   Start Jaeger (local trace UI), make sure Ollama is running, then start the agent web app.
 .EXAMPLE
   .\scripts\run.ps1 -EnvFile .env.agent1     # {{AGENT_NAME}}-1, local-only baseline on :8000
-  .\scripts\run.ps1                          # {{AGENT_NAME}} (.env, first registered identity) on :8001
+  .\scripts\run.ps1 -EnvFile .env.agent2     # {{AGENT_NAME}} (first registered identity, from .env) on :8001
   .\scripts\run.ps1 -EnvFile .env.agent3     # {{AGENT_NAME}}-3 (same blueprint, DLP policy applied) on :8002
+  Each overlay is loaded before .env, so its values win; .env supplies the shared settings.
+  Without -EnvFile the app runs from .env alone.
 #>
 param([switch]$NoJaeger, [string]$EnvFile)
 $ErrorActionPreference = "Stop"

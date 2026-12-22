@@ -24,7 +24,8 @@ cd D:\Repos\Local-Agent-Playground
 | venv | `.venv` + `pip install -r requirements.txt` |
 | Ollama | installs Ollama and pulls `qwen2.5:7b` (~4.7 GB). Use `-SkipOllama` if you use GitHub Models |
 | Jaeger | downloads Jaeger 2.x into `tools\jaeger\jaeger.exe` (single binary, in‑memory store) |
-| `.env` | created from `.env.example` with a random `SESSION_SECRET` |
+| `.env` | created from `.env.example` with a random `SESSION_SECRET`; the shared settings every agent reads (registration fills in the rest) |
+| `.env.agent1`, `.env.agent2` | per-agent overlays copied from `.env.agent1.example` (DemoAgent1, local-only, :8000) and `.env.agent2.example` (DemoAgent2, :8001); `run.ps1 -EnvFile` loads one before `.env`, so its values win |
 | Agent 365 skills | `Install-Agent365Skills.ps1` installs Microsoft's Agent 365 skills for GitHub Copilot, used in step 02. Needs GitHub CLI; without it you get a warning, and the local agent still works. Use `-SkipAgent365Skills` to skip |
 
 **No GPU / slow VM?** Use the GitHub Models free tier instead of Ollama:
@@ -56,9 +57,9 @@ Under each answer the UI shows which tools ran and whether telemetry was exporte
 
 | Agent | Port | Start with | Integration |
 |---|---|---|---|
-| DemoAgent1 | 8000 | `.\scripts\run.ps1 -EnvFile .env.agent1` | None (this page) |
-| DemoAgent2 | 8001 | `.\scripts\run.ps1` (`.env`) | Entra + observability, after [02-register.md](02-register.md) |
-| DemoAgent3 | 8002 | `.\scripts\run.ps1 -EnvFile .env.agent3` | Entra + observability + DLP policy applied, after [02-register.md](02-register.md) §6 and [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md) |
+| DemoAgent1 | 8000 | `.\scripts\run.ps1 -EnvFile .env.agent1` | None: local only, no Agent 365 integration (this page) |
+| DemoAgent2 | 8001 | `.\scripts\run.ps1 -EnvFile .env.agent2` | Entra agent identity + Agent 365 observability (Purview SDK on, no DLP policy targeted), after [02-register.md](02-register.md) |
+| DemoAgent3 | 8002 | `.\scripts\run.ps1 -EnvFile .env.agent3` | Entra + observability + manageability: the demo DLP policy applied, after [02-register.md](02-register.md) §6 and [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md) |
 
 DemoAgent1 uses the shared local Ollama model and weather/geocode tools, with Entra auth, Agent 365
 cloud export, Purview and tenant diagnostics disabled. Its overlay clears inherited tenant IDs and

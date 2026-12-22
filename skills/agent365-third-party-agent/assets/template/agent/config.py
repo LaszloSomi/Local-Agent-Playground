@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-# Optional per-instance overlay (e.g. .env.agent1 / .env.agent3) loaded first so it wins; .env then fills in the shared values.
+# Optional per-instance overlay (e.g. .env.agent1 / .env.agent2 / .env.agent3) loaded first so it wins; .env then fills in the shared values.
 # Lets several agent identities from one blueprint run side by side (different ports, same web client/LLM).
 if os.getenv("AGENT_ENV_FILE"):
     load_dotenv(os.getenv("AGENT_ENV_FILE"))

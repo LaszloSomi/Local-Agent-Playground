@@ -12,7 +12,7 @@ registry entries afterwards; overlays/generated configuration may retain secrets
 ```powershell
 .\scripts\reset.ps1                              # stops the agents + Jaeger; in-memory traces and sessions are cleared
 .\scripts\run.ps1 -EnvFile .env.agent1           # {{AGENT_NAME}}-1 :8000 (+ Jaeger)
-.\scripts\run.ps1 -NoJaeger                      # {{AGENT_NAME}} :8001 (separate terminal)
+.\scripts\run.ps1 -EnvFile .env.agent2 -NoJaeger # {{AGENT_NAME}} :8001 (separate terminal)
 .\scripts\run.ps1 -EnvFile .env.agent3 -NoJaeger # {{AGENT_NAME}}-3 :8002 (separate terminal)
 ```
 

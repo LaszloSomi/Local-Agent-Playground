@@ -28,7 +28,7 @@ param(
     [switch]$BlockResponses = $true,
     [string]$AppId,
     [string]$AppName,
-    # Agent instance the policy applies to. Default: DemoAgent3 (.env.agent3); DemoAgent2 (.env) stays untargeted.
+    # Agent instance the policy applies to. Default: DemoAgent3 (.env.agent3); DemoAgent2 (.env.agent2, identity in .env) stays untargeted.
     [string]$EnvFile = '.env.agent3',
     # Apply to every registered instance instead (.env + all .env.agent* overlays with an agent ID).
     [switch]$AllInstances

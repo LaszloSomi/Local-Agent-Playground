@@ -9,9 +9,10 @@ or registration output are distributed with this project.
 Local weather/geocode tools, Entra OBO sign-in, registry integration, Agent 365 telemetry,
 Purview prompt/response checks, DLP setup, additional registered instances and Diagnostics are implemented.
 **Conditional Access is a manual design, not an automated or verified deployment.**
-The demo compares three instances of the same code: **DemoAgent1** (:8000, `.env.agent1`, no integration),
-**DemoAgent2** (:8001, `.env`, Entra + observability) and **DemoAgent3** (:8002, `.env.agent3`, Entra +
-observability + the DLP policy applied).
+The demo compares three instances of the same code: **DemoAgent1** (:8000, `.env.agent1`, local only, no Agent 365
+integration), **DemoAgent2** (:8001, `.env.agent2`, Entra agent identity + Agent 365 observability, Purview SDK on, no
+DLP policy targeted) and **DemoAgent3** (:8002, `.env.agent3`, Entra + observability + manageability: the demo DLP
+policy applied). Each env file is an overlay on the shared `.env`, which also holds DemoAgent2's identity.
 
 ## Prerequisites and impact
 
@@ -70,7 +71,8 @@ The talk track is **DemoAgent1 (no integration) → DemoAgent2 (Entra + observab
 observability + manageability)**. DemoAgent1 uses `.env.agent1` on port 8000 with auth, cloud export, Purview and
 tenant diagnostics disabled (see [01-run-agent.md](01-run-agent.md)). DemoAgent2 and DemoAgent3 share the blueprint
 and keep the Purview SDK enabled; `New-PurviewDlpDemo.ps1` applies the DLP policy to DemoAgent3 (`.env.agent3`) only.
-Start DemoAgent1 with `.\scripts\run.ps1 -EnvFile .env.agent1`, then the others with `-NoJaeger` in separate terminals.
+Start DemoAgent1 with `.\scripts\run.ps1 -EnvFile .env.agent1`, then DemoAgent2 (`-EnvFile .env.agent2`) and DemoAgent3
+(`-EnvFile .env.agent3`) with `-NoJaeger` in separate terminals.
 Verify all three with the Dallas weather query and the San Francisco query, and check no other blocking policy covers DemoAgent2.
 See [presenter-script.md](presenter-script.md) and diagram 11 for the matrix and expected results.
 

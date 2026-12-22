@@ -11,7 +11,7 @@
        blueprint, agent identity and Agent 365 registry record. Answer skip to the observability and WorkIQ
        add-ons, then type /exit after the final summary ("Agent provisioned with Agent 365").
     4. Checks a365.generated.config.json and runs Configure-Entra.ps1 -UseAzCli (web client app, consent, inheritable
-       permissions including Agent365.Observability.OtelWrite, .env).
+       permissions including Agent365.Observability.OtelWrite, .env), then creates the .env.agent2 overlay if missing.
 
   Running the skill in VS Code or Claude Code instead? Ask the same there, then run this script with -SkipLaunch.
 
@@ -109,5 +109,16 @@ $global:LASTEXITCODE = 0
 & (Join-Path $PSScriptRoot "Configure-Entra.ps1") -UseAzCli
 if ($LASTEXITCODE -ne 0) { Write-Host "`nConfigure-Entra.ps1 reported a problem (see above). Fix it, then re-run: .\scripts\Configure-Entra.ps1 -UseAzCli" -ForegroundColor Red; exit 1 }
 
-Write-Host "`nRegistered {{AGENT_NAME}}. Next: .\scripts\run.ps1, sign in at http://localhost:8001, then .\scripts\Test-Readiness.ps1 -Tenant" -ForegroundColor Green
+$agent2Env = Join-Path $root ".env.agent2"
+$agent2Example = Join-Path $root ".env.agent2.example"
+if (-not (Test-Path $agent2Env) -and (Test-Path $agent2Example)) {
+    Copy-Item $agent2Example $agent2Env
+    Info "Created .env.agent2 ({{AGENT_NAME}} overlay: port 8001; its identity is in .env)"
+} elseif ((Test-Path $agent2Env) -and (Select-String -Path $agent2Env -Pattern '^\s*AGENT365_AGENT_ID\s*=\s*\S' -Quiet)) {
+    # Earlier layouts used .env.agent2 for a second instance. Overlay values win, so its ID would hide {{AGENT_NAME}}'s.
+    Write-Host "    .env.agent2 sets its own AGENT365_AGENT_ID, which overrides {{AGENT_NAME}}'s identity in .env." -ForegroundColor Yellow
+    Write-Host "    It's probably an instance overlay from an earlier layout. Rename it, then: Copy-Item .env.agent2.example .env.agent2" -ForegroundColor Yellow
+}
+
+Write-Host "`nRegistered {{AGENT_NAME}}. Next: .\scripts\run.ps1 -EnvFile .env.agent2, sign in at http://localhost:8001, then .\scripts\Test-Readiness.ps1 -Tenant" -ForegroundColor Green
 Write-Host "{{AGENT_NAME}}-3 (same blueprint, DLP target): .\scripts\New-AgentInstance.ps1 -Name '{{AGENT_NAME}}-3 Agent' -Port 8002" -ForegroundColor DarkGray

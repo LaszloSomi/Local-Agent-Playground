@@ -94,7 +94,7 @@ def main():
     if DEST.exists():
         shutil.rmtree(DEST)
     files = [a.repo / f for f in INCLUDE_FILES if (a.repo / f).exists()]
-    files += sorted(a.repo.glob(".env.*.example"))  # overlays: local-only .env.agent1.example, registered .env.agent3.example
+    files += sorted(a.repo.glob(".env.*.example"))  # overlays: local-only .env.agent1.example, registered .env.agent2/.env.agent3.example
     for d in INCLUDE_DIRS:
         files += [p for p in (a.repo / d).rglob("*") if p.is_file()]
     n = 0

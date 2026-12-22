@@ -132,9 +132,10 @@ Start the administrator at `docs/admin-validation.md`: it records deployment imp
 setup order, validation evidence and cleanup limitations. Do not describe passing configuration
 checks as proof of cloud delivery. Conditional Access remains a manual design until actually tested.
 
-**Three-agent comparison:** present DemoAgent1 (no integration, :8000, `.env.agent1`) → DemoAgent2
-(Entra + observability, :8001, `.env`) → DemoAgent3 (Entra + observability + manageability, :8002,
-`.env.agent3`). DemoAgent2/3 share a blueprint and keep both SDKs enabled; the DLP policy is applied
+**Three-agent comparison:** present DemoAgent1 (local only, no Agent 365 integration, :8000, `.env.agent1`) → DemoAgent2
+(Entra agent identity + Agent 365 observability, Purview SDK on, no DLP policy targeted, :8001, `.env.agent2`) → DemoAgent3
+(Entra + observability + manageability: the demo DLP policy applied, :8002, `.env.agent3`). Each env file is an overlay on
+the shared `.env`, which registration fills in (including DemoAgent2's identity). DemoAgent2/3 share a blueprint and keep both SDKs enabled; the DLP policy is applied
 only to DemoAgent3, so the Dallas weather query is blocked there and answered on DemoAgent1/2, while
 the San Francisco query works on all three. DemoAgent1 uses a local-only overlay with auth, Agent 365
 export and Purview disabled. A collection policy can capture DemoAgent2 content without the DLP block.

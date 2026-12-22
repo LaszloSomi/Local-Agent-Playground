@@ -19,7 +19,7 @@ Use [diagram 11](00-diagrams.html#d11) to introduce the comparison. The columns 
 
 | Capability / expected result | {{AGENT_NAME}}-1: no integration | {{AGENT_NAME}}: Entra + observability | {{AGENT_NAME}}-3: Entra + observability + manageability |
 |---|---|---|---|
-| Local UI / env file | :8000 / `.env.agent1` | :8001 / `.env` | :8002 / `.env.agent3` |
+| Local UI / env file | :8000 / `.env.agent1` | :8001 / `.env.agent2` | :8002 / `.env.agent3` |
 | Entra sign-in / Agent 365 registry | No integration | Yes, shared blueprint | Yes, shared blueprint |
 | Observability | Local Jaeger only | Jaeger + Agent 365 | Jaeger + Agent 365 |
 | Purview SDK | Disabled | Enabled | Enabled |
@@ -32,7 +32,7 @@ Use [diagram 11](00-diagrams.html#d11) to introduce the comparison. The columns 
 Setup: {{AGENT_NAME}}-1 from [01-run-agent.md](01-run-agent.md); {{AGENT_NAME}} from [02-register.md](02-register.md) steps 2–5;
 {{AGENT_NAME}}-3 from step 6 (`New-AgentInstance.ps1 -Name "{{AGENT_NAME}}-3 Agent" -Port 8002`); the DLP policy from
 [05-phase2-dlp-ca.md](05-phase2-dlp-ca.md) (`New-PurviewDlpDemo.ps1` targets {{AGENT_NAME}}-3 only). Start {{AGENT_NAME}}-1 with
-`.\scripts\run.ps1 -EnvFile .env.agent1`, then {{AGENT_NAME}} (`.\scripts\run.ps1 -NoJaeger`) and {{AGENT_NAME}}-3
+`.\scripts\run.ps1 -EnvFile .env.agent1`, then {{AGENT_NAME}} (`.\scripts\run.ps1 -EnvFile .env.agent2 -NoJaeger`) and {{AGENT_NAME}}-3
 (`.\scripts\run.ps1 -EnvFile .env.agent3 -NoJaeger`) in separate terminals. The Purview SDK stays enabled on {{AGENT_NAME}}:
 the contrast is policy targeting, not a disabled SDK. Optionally target {{AGENT_NAME}} with a collection policy to show
 prompt/response content without the DLP block.
@@ -118,7 +118,7 @@ because the DLP policy is not applied to this instance, **not** because the Purv
 Show its registry entry, Diagnostics tokens and agent ID, and pre-staged Agent 365 telemetry.
 Do not promise prompt/response visibility without a covering collection policy.
 
-1. On {{AGENT_NAME}} (`run.ps1`, :8001), **sign in** as Alice → *"weather in San Francisco"* → *telemetry: token-ok* and a `purview:` status
+1. On {{AGENT_NAME}} (`run.ps1 -EnvFile .env.agent2`, :8001), **sign in** as Alice → *"weather in San Francisco"* → *telemetry: token-ok* and a `purview:` status
 2. Jaeger: the same trace now carries Alice's `user.id` / `user.email` and the agent identity in `gen_ai.agent.id`
 3. Entra → Sign‑in logs → Alice → WebClient; Agent sign‑ins → the agent identity acting for Alice
 

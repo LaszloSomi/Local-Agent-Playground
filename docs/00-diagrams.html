@@ -151,9 +151,12 @@ footer { text-align: center; color: var(--cp-text-soft); font-size: 15px; paddin
 
 <main>
 <p class="intro">
-  All flowcharts from the <code>docs</code> folder in one place for presenting. Agents: <b>DemoAgent1</b> (local baseline),
-  <b>DemoAgent2</b> and <b>DemoAgent3</b> (registered), one Python/LangGraph agent on a local Ollama model, registered in Microsoft Entra Agent ID / Agent 365, instrumented with
+  All flowcharts from the <code>docs</code> folder in one place for presenting. Agents, in the README's integration order:
+  <b>DemoAgent1</b> (local only, no Agent 365 integration), <b>DemoAgent2</b> (Entra agent identity + Agent 365 observability;
+  Purview SDK on, no DLP policy targeted) and <b>DemoAgent3</b> (Entra + observability + manageability: the demo DLP policy applied).
+  All three run one Python/LangGraph agent on a local Ollama model; DemoAgent2 and DemoAgent3 are registered in Microsoft Entra Agent ID / Agent 365, instrumented with
   the <b>Agent 365 Observability SDK</b> (OpenTelemetry) and the <b>Purview SDK</b> (Microsoft Graph Purview APIs).
+  Start each with <code>.\scripts\run.ps1 -EnvFile .env.agent1</code>, <code>.env.agent2</code> or <code>.env.agent3</code>.
   Press <b>Ctrl+P</b> to save as a PDF handout. Add <code>?scoutTheme=light</code> or <code>?scoutTheme=dark</code> to force a theme.
 </p>
 
@@ -165,7 +168,7 @@ flowchart LR
   subgraph AG["Third-party agent (laptop / VM / any cloud)"]
     direction TB
     APP["&lt;div class='nb'&gt;Agent app<br/>LangGraph + Ollama&lt;/div&gt;"]
-    SDKE["&lt;div class='nb'&gt;1 · Entra integration<br/>A365 CLI setup + MSAL OBO&lt;/div&gt;"]
+    SDKE["&lt;div class='nb'&gt;1 · Entra integration<br/>Agent 365 skill + MSAL OBO&lt;/div&gt;"]
     SDKO["&lt;div class='nb'&gt;2 · Agent 365<br/>Observability SDK&lt;/div&gt;"]
     SDKP["&lt;div class='nb'&gt;3 · Purview SDK<br/>(Graph Purview APIs)&lt;/div&gt;"]
     APP --- SDKE
@@ -206,7 +209,7 @@ flowchart LR
   <div class="talk"><b>Four integration points:</b> ① an <i>identity</i> in Entra, ② an entry in the <i>registry</i>,
   ③ <i>telemetry</i> through the Observability SDK, and ④ <i>data security</i> through the Purview SDK. The agent keeps running where it is.
   Only identity, telemetry and the Purview API calls go to Microsoft.
-  <br/><b>Build order (left column, top to bottom):</b> 1 Entra integration comes first (the A365 CLI creates the blueprint, agent identity and registry entry, and the app uses MSAL OBO at runtime), then 2 the Observability SDK, and 3 the Purview SDK last.</div>
+  <br/><b>Build order (left column, top to bottom):</b> 1 Entra integration comes first (Microsoft's Agent 365 skill creates the blueprint, agent identity and registry entry, and the app uses MSAL OBO at runtime), then 2 the Observability SDK, and 3 the Purview SDK last.</div>
 </section>
 
 <section class="card" id="d2">
@@ -270,7 +273,7 @@ flowchart LR
 flowchart LR
   subgraph L["① Local (no tenant)"]
     direction TB
-    S1["scripts\setup.ps1<br/>Python venv · Ollama · Jaeger · .env"] --> S2["scripts\run.ps1 -EnvFile .env.agent1<br/>DemoAgent1 :8000, no sign-in"]
+    S1["scripts\setup.ps1<br/>Python venv · Ollama · Jaeger<br/>.env · .env.agent1 · .env.agent2"] --> S2["scripts\run.ps1 -EnvFile .env.agent1<br/>DemoAgent1 :8000, no sign-in"]
   end
   subgraph R["② Register (Global Admin)"]
     direction TB
@@ -281,13 +284,13 @@ flowchart LR
   subgraph C["③ Wire up &amp; verify"]
     direction TB
     S7["scripts\Configure-Entra.ps1<br/>(Register-Agent.ps1 runs it)<br/>scope · web client · consent<br/>inheritable: Purview SDK + OtelWrite<br/>.env (PURVIEW_ENABLED)"] --> CC{{"✅ Checkpoint C<br/>App registrations + inherited scopes"}}
-    CC --> S8["run.ps1 (DemoAgent2 :8001)<br/>sign in as Alice → chat"]
+    CC --> S8["run.ps1 -EnvFile .env.agent2<br/>DemoAgent2 :8001<br/>sign in as Alice → chat"]
     S8 --> CD{{"✅ Checkpoint D/E<br/>Sign-in logs · purview: status"}}
     CD --> S9["Defender · Purview · MAC<br/>(allow up to ~1 h)"]
   end
   subgraph P["④ DemoAgent3 + policy"]
     direction TB
-    S12["scripts\New-AgentInstance.ps1<br/>DemoAgent3 :8002, same blueprint"] --> S10["SIT 'Demo - Restricted City'<br/>(Dallas)"]
+    S12["scripts\New-AgentInstance.ps1<br/>DemoAgent3 :8002, same blueprint<br/>writes .env.agent3"] --> S10["SIT 'Demo - Restricted City'<br/>(Dallas)"]
     S10 --> S11["scripts\New-PurviewDlpDemo.ps1<br/>DLP policy applied: DemoAgent3"]
   end
   L --> R
@@ -438,9 +441,9 @@ flowchart TB
     <table aria-label="Three-agent demo comparison">
       <thead><tr>
         <th scope="col">Same agent logic</th>
-        <th scope="col">DemoAgent1<small>No integration<br/>localhost:8000</small></th>
-        <th scope="col">DemoAgent2<small>Entra + observability<br/>localhost:8001</small></th>
-        <th scope="col">DemoAgent3<small>Entra + observability + manageability<br/>localhost:8002</small></th>
+        <th scope="col">DemoAgent1<small>Local only, no Agent 365 integration<br/>localhost:8000 · .env.agent1</small></th>
+        <th scope="col">DemoAgent2<small>Entra agent identity + Agent 365 observability<br/>localhost:8001 · .env.agent2</small></th>
+        <th scope="col">DemoAgent3<small>Entra + observability + manageability<br/>localhost:8002 · .env.agent3</small></th>
       </tr></thead>
       <tbody>
         <tr><th scope="row">Entra / registry</th><td>No integration</td><td>Registered</td><td>Registered</td></tr>
@@ -457,7 +460,8 @@ flowchart TB
   Move to DemoAgent2: registered and observable, with the Purview SDK enabled but no DLP policy applied.
   Finish with DemoAgent3: the same Dallas weather query is blocked by Purview before the model runs. The San Francisco query works in all three.
   Permissions enable the integration; policy targeting determines enforcement.</div>
-  <p class="prep"><b>Setup:</b> DemoAgent1 runs from the local-only .env.agent1 overlay. Register-Agent.ps1 creates DemoAgent2 (.env);
+  <p class="prep"><b>Setup:</b> each agent starts from its own overlay on the shared .env: run.ps1 -EnvFile .env.agent1, .env.agent2 or .env.agent3.
+  DemoAgent1's overlay is local-only. Register-Agent.ps1 creates DemoAgent2 (its identity goes in .env; .env.agent2 sets port 8001);
   New-AgentInstance.ps1 adds DemoAgent3 (.env.agent3) to the same blueprint; New-PurviewDlpDemo.ps1 applies the DLP policy to DemoAgent3 only.
   Verify DemoAgent2 is not blocked before presenting. A separate collection policy can capture DemoAgent2 prompt/response content without the DLP block.</p>
 </section>

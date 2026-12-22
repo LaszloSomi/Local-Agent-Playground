@@ -38,11 +38,11 @@ function architecture() {
     ),
 
     H2("Three agents, one codebase"),
-    P("All three agents run the same code. Only their `.env` files and the policy targeting differ:", { keepNext: true }),
+    P("All three agents run the same code. Only their env overlay files and the policy targeting differ. Each overlay is loaded before the shared `.env`, which holds DemoAgent2's identity:", { keepNext: true }),
     ...table(
       ["Capability / expected result", "DemoAgent1: no integration", "DemoAgent2: Entra + observability", "DemoAgent3: Entra + observability + manageability"],
       [
-        ["Local UI / env file", "`:8000` / `.env.agent1`", "`:8001` / `.env`", "`:8002` / `.env.agent3`"],
+        ["Local UI / env file", "`:8000` / `.env.agent1`", "`:8001` / `.env.agent2`", "`:8002` / `.env.agent3`"],
         ["Entra sign-in / Agent 365 registry", "No integration", "Yes, shared blueprint", "Yes, shared blueprint"],
         ["Observability", "Local Jaeger only", "Jaeger + Agent 365", "Jaeger + Agent 365"],
         ["Purview SDK", "Disabled", "Enabled", "Enabled"],

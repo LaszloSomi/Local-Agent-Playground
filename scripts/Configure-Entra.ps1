@@ -423,5 +423,5 @@ if (-not $WhatIf -and -not $inheritOk) {
     exit 1
 }
 
-Write-Host "`nNext: .\scripts\run.ps1  then sign in at $($redirect -replace '/auth/callback$', '')" -ForegroundColor Green
+Write-Host "`nNext: .\scripts\run.ps1 -EnvFile .env.agent2  (DemoAgent2) then sign in at $($redirect -replace '/auth/callback$', '')" -ForegroundColor Green
 Write-Host "Then: .\scripts\Test-Readiness.ps1  to check local configuration (not proof of delivery)." -ForegroundColor Green

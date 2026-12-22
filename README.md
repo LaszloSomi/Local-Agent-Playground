@@ -46,7 +46,7 @@ flowchart TB
 ## Quick start
 
 ```powershell
-.\scripts\setup.ps1     # Python 3.12 venv, Ollama + model, Jaeger, .env
+.\scripts\setup.ps1     # Python 3.12 venv, Ollama + model, Jaeger, .env + .env.agent1/.env.agent2
 .\scripts\run.ps1 -EnvFile .env.agent1   # DemoAgent1: local-only baseline on :8000 + Jaeger :16686
 ```
 
@@ -56,11 +56,15 @@ The demo compares three instances of the same code:
 
 | Agent | Port | Env file | Integration |
 |---|---|---|---|
-| DemoAgent1 | 8000 | `.env.agent1` | None: local baseline, Jaeger only |
-| DemoAgent2 | 8001 | `.env` | Entra agent identity + Agent 365 observability (Purview SDK on, no DLP policy targeted) |
+| DemoAgent1 | 8000 | `.env.agent1` | None: local only, no Agent 365 integration (Jaeger traces only) |
+| DemoAgent2 | 8001 | `.env.agent2` | Entra agent identity + Agent 365 observability (Purview SDK on, no DLP policy targeted) |
 | DemoAgent3 | 8002 | `.env.agent3` | Entra + observability + manageability: the demo DLP policy applied |
 
-After registration, start DemoAgent2 with `.\scripts\run.ps1` and DemoAgent3 with `.\scripts\run.ps1 -EnvFile .env.agent3`.
+Each env file is an overlay that `run.ps1 -EnvFile` loads before the shared `.env`, so its values win. `.env` holds the
+model, blueprint, web client and secrets, plus DemoAgent2's identity, which registration writes there. `setup.ps1`
+creates `.env.agent1` and `.env.agent2`; `New-AgentInstance.ps1` writes `.env.agent3` with DemoAgent3's identity.
+
+After registration, start DemoAgent2 with `.\scripts\run.ps1 -EnvFile .env.agent2` and DemoAgent3 with `.\scripts\run.ps1 -EnvFile .env.agent3`.
 
 To register it in your tenant, sign in with `az login` and run `.\scripts\Register-Agent.ps1 -AgentName DemoAgent2`.
 It uses Microsoft's [Agent 365 skills](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/agent-365-skills)
@@ -118,8 +122,10 @@ agent/
   verify_spans.py     prove spans pass the Agent 365 exporter filters, offline
 web/index.html        chat UI + Diagnostics tab
 scripts/
-  setup.ps1           bootstrap (idempotent); also installs Microsoft's Agent 365 skills
-  run.ps1             start Jaeger + Ollama + app (-EnvFile .env.agent1 = DemoAgent1, .env.agent3 = DemoAgent3)
+  setup.ps1           bootstrap (idempotent); creates .env, .env.agent1 and .env.agent2; installs Microsoft's
+                      Agent 365 skills
+  run.ps1             start Jaeger + Ollama + app (-EnvFile .env.agent1 = DemoAgent1, .env.agent2 = DemoAgent2,
+                      .env.agent3 = DemoAgent3)
   Install-Agent365Skills.ps1
                       gh skill install microsoft/agent365-skills (GitHub Copilot or Claude Code)
   Register-Agent.ps1  register with Microsoft's Agent 365 skill in Copilot CLI (blueprint, agent identity,

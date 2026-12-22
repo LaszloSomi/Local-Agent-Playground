@@ -21,7 +21,7 @@ foreach ($port in 8000, 8001, 8002, 16686) {
         ForEach-Object { Write-Host "    port $port -> PID $_"; Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
 }
 
-if (-not $Tenant) { Write-Host "Local reset done. Start again with .\scripts\run.ps1" -ForegroundColor Green; return }
+if (-not $Tenant) { Write-Host "Local reset done. Start again with .\scripts\run.ps1 -EnvFile .env.agent1 (or .env.agent2 / .env.agent3)" -ForegroundColor Green; return }
 
 $vals = @{}
 if (Test-Path $envFile) { Get-Content $envFile | ForEach-Object { if ($_ -match '^\s*([A-Z0-9_]+)\s*=(.*)$') { $vals[$matches[1]] = $matches[2].Trim() } } }
