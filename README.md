@@ -78,6 +78,57 @@ permissions. Add DemoAgent3 to the same blueprint with
 > Check the subsequent HTTP response and its body; even HTTP success does not prove Purview
 > has processed and made the prompt content viewable. Set it to `false` for a quieter demo console.
 
+## Use GitHub Copilot or another coding agent
+
+You can have a coding agent walk through the same scripts as the PowerShell instructions. Use an agent with access to
+the repository **and its local terminal**: GitHub Copilot CLI, VS Code Copilot Chat in Agent mode, the GitHub Copilot
+app with this folder added, or another coding agent such as Claude Code. Plain chat cannot run the local setup.
+
+1. **Get and open the repo.** Clone it or download the ZIP from GitHub and extract it, then open the repo folder in
+   your coding agent. For example:
+
+   ```powershell
+   git clone https://github.com/LaszloSomi/Local-Agent-Playground
+   cd Local-Agent-Playground
+   ```
+
+2. **Set up the local baseline.** Ask:
+   > Read `README.md`, then set up this repo on this machine and start DemoAgent1 with Jaeger.
+
+   The setup script installs the local prerequisites and creates the `.env` files; the run script starts the agent
+   and Jaeger. Try the San Francisco weather and geocoding examples before moving on.
+
+3. **Register DemoAgent2.** Ask:
+   > Set up this project for Agent 365 with the agent name DemoAgent2, then run
+   > `.\scripts\Register-Agent.ps1 -AgentName DemoAgent2 -SkipLaunch`.
+
+   Follow [docs/02-register.md](docs/02-register.md) and Microsoft's Agent 365 skills. For a non-Copilot-CLI path,
+   first run `.\scripts\Register-Agent.ps1 -PrintOnly`; the `-SkipLaunch` command validates the generated setup and
+   finishes the Entra wiring. DemoAgent2 has Entra agent identity and Agent 365 observability, with the Purview SDK
+   enabled but no DLP policy targeted.
+
+4. **Add the DLP example.** Ask:
+   > Add DemoAgent3 on port 8002 to the same blueprint, then apply the demo DLP policy to DemoAgent3 only.
+
+   The scripts are `.\scripts\New-AgentInstance.ps1 -Name "DemoAgent3 Agent" -Port 8002` and
+   `.\scripts\New-PurviewDlpDemo.ps1`. Follow [docs/05-phase2-dlp-ca.md](docs/05-phase2-dlp-ca.md).
+
+5. **Run and validate the examples.** Ask:
+   > Start all three agents and test the San Francisco and Dallas weather queries on each one.
+
+   Run each with `.env.agent1`, `.env.agent2` or `.env.agent3`. Check the resulting telemetry in Jaeger, Defender and
+   Purview as described in [docs/03-observability.md](docs/03-observability.md) and
+   [docs/05-phase2-dlp-ca.md](docs/05-phase2-dlp-ca.md).
+
+Keep the work staged: ask for one step at a time and review the plan before moving on. The agent should request approval
+before running commands; you complete sign-ins yourself, and secrets stay in the git-ignored `.env` files—never paste
+them into chat. Tenant registration and policy setup require the appropriate tenant roles and consent; follow the
+checkpoints in the linked guides.
+
+**Copilot Cowork is for the Microsoft 365 side, not local setup.** It runs in Microsoft 365 rather than on your laptop
+or VM, so it cannot run this repo's scripts. Use it for supporting M365 work such as a customer setup checklist, a
+session invitation, or a prerequisites email.
+
 ## Documentation
 
 **Start here for a new tenant:** [Admin lab and validation checklist](docs/admin-validation.md).
